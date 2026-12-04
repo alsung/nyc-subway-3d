@@ -48,8 +48,11 @@ function showFatalError() {
     el.id = 'fatal-error';
     el.innerHTML = `
         <p>Something went wrong loading the map.</p>
-        <button onclick="location.reload()">Reload</button>
+        <button type="button">Reload</button>
     `;
+    // A listener, not onclick="": the CSP's script-src 'self' blocks inline
+    // handlers, so the attribute did nothing in production.
+    el.querySelector('button').addEventListener('click', () => location.reload());
     document.body.appendChild(el);
 }
 
