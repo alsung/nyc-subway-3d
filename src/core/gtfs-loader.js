@@ -7,7 +7,8 @@ import { buildStationMeta } from './station-meta.js';
 import { parseEntrances, indexByComplex } from './entrances.js';
 import { EMBEDDED_STATIONS, EMBEDDED_ROUTES, EMBEDDED_SHAPES } from '../data/embedded.js';
 
-const GTFS_FILES = ['stops.txt', 'routes.txt', 'shapes.txt', 'trips.txt'];
+// Exported so the vercel.json tests can check every file crawlers need (#174).
+export const GTFS_FILES = ['stops.txt', 'routes.txt', 'shapes.txt', 'trips.txt'];
 const GTFS_BASE  = '/gtfs';
 
 export async function loadGTFS() {
