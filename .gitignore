@@ -36,4 +36,3 @@ Thumbs.db
 
 # Claude Code local config and skills — tooling, not part of the app
 .claude/
-CLAUDE.md
