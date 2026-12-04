@@ -84,6 +84,11 @@ when the files exist, and git ignores them all. Committed data:
 `platforms.json` (OpenStreetMap), `car-positions.json`, icons, manifest,
 `robots.txt`.
 
+`robots.txt` blocks nothing the app loads. Googlebot obeys it for the files a
+page fetches too, so a blocked data file makes Google render the fallback map
+(#174). `vercel.json` keeps the data files out of search results instead, with
+an `X-Robots-Tag: noindex` header on `/gtfs/` and on every `.json` file.
+
 ### Build and ops scripts: `scripts/`
 
 - `build-seo-pages.mjs` runs after `vite build`. It writes
@@ -174,11 +179,12 @@ One flat Go `package main`. Files are grouped by area, each with its
 
 | Change | Also |
 |---|---|
-| A route, handler, migration, background job or outside host | `npm run arch`, and commit `docs/architecture.{json,html}` and `README.md`. CI fails if they're stale. |
+| A route, handler, migration, background job, outside host or `vercel.json` header | `npm run arch`, and commit `docs/architecture.{json,html}` and `README.md`. CI fails if they're stale. |
 | Station or line panel content | Edit `core/place-card.js`. The build regenerates every page. |
 | A static data file's format | Its script under `scripts/`, plus `scripts/verify-build.mjs` |
 | A Go test that now skips, or no longer does | `api/testdata/allowed-skips.txt` |
 | A new outside origin | The CSP in `vercel.json` |
+| A new data file the app fetches | Nothing if it's under `/gtfs/` or a `.json`; otherwise a noindex rule in `vercel.json`. `tests/unit/vercel-config.test.js` checks it. |
 | Anything this file describes: a command, directory, pattern, dependency or workflow step | Update `CLAUDE.md` in the same PR |
 
 ## Git workflow

@@ -9,7 +9,9 @@
 User-agent: *
 Allow: /
 
-# Large static GTFS tables. Useful to the app, meaningless in a search index.
-Disallow: /gtfs/
+# Nothing the app loads is disallowed. Googlebot obeys robots.txt for the files
+# a page fetches as well as for pages, and without /gtfs/ it rendered every page
+# as the fallback map (#174). vercel.json keeps the data files out of search
+# results with an X-Robots-Tag: noindex header instead.
 
 Sitemap: https://localexpress.nyc/sitemap.xml
