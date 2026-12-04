@@ -97,12 +97,14 @@ export function buildTripPlanner(container, entries, stations, routeMap, toggleB
     const fromSearch = buildSearch(entries, panel.querySelector('[data-role="from"]'),
         (station) => { from = station; plan(); },
         { idPrefix: 'trip-from', placeholder: 'From station…', ariaLabel: 'Origin results',
-          clearOnSelect: false, routeMap, labelFor: searchEntryLabel });
+          clearOnSelect: false, routeMap, labelFor: searchEntryLabel,
+          pickedName: () => from?.name ?? '' });
 
     const toSearch = buildSearch(entries, panel.querySelector('[data-role="to"]'),
         (station) => { to = station; plan(); },
         { idPrefix: 'trip-to', placeholder: 'To station…', ariaLabel: 'Destination results',
-          clearOnSelect: false, routeMap, labelFor: searchEntryLabel });
+          clearOnSelect: false, routeMap, labelFor: searchEntryLabel,
+          pickedName: () => to?.name ?? '' });
 
     // Look up a search entry by any of its station IDs.
     const entryByStopId = new Map();
@@ -452,7 +454,15 @@ export function buildTripPlanner(container, entries, stations, routeMap, toggleB
         handlers.onClear?.();
     };
 
-    panel.querySelector('.panel-close').addEventListener('click', dismiss);
+    // For × and Escape: when focus was inside the panel, it goes to the Trip
+    // button rather than falling to the page from a control that just hid.
+    const dismissAndRefocus = () => {
+        const focusWasInside = panel.contains(document.activeElement);
+        dismiss();
+        if (focusWasInside) toggleButton?.focus();
+    };
+
+    panel.querySelector('.panel-close').addEventListener('click', dismissAndRefocus);
 
     toggleButton?.addEventListener('click', () => {
         const opening = panel.classList.contains('hidden');
@@ -463,12 +473,14 @@ export function buildTripPlanner(container, entries, stations, routeMap, toggleB
     });
 
     // Skipped while a station panel covers this one (#154): the key goes to
-    // what's on top, so one Escape still closes one thing.
+    // what's on top, so one Escape still closes one thing. Skipped too when
+    // something already used the key, such as a From or To field undoing an
+    // edit (#152).
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !panel.classList.contains('hidden') && !handlers.isCovered?.()) {
-            e.preventDefault();
-            dismiss();
-        }
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (panel.classList.contains('hidden') || handlers.isCovered?.()) return;
+        e.preventDefault();
+        dismissAndRefocus();
     });
 
     return { panel, dismiss };

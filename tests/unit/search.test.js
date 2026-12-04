@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterStations, idsFor, MAX_RESULTS } from '../../src/ui/search.js';
+import { filterStations, idsFor, escapeOutcome, MAX_RESULTS } from '../../src/ui/search.js';
 
 const stations = [
     { id: '127', name: 'Times Sq-42 St' },
@@ -68,5 +68,60 @@ describe('idsFor', () => {
         for (let i = 0; i < MAX_RESULTS; i++) {
             expect(a.option(i)).not.toBe(b.option(i));
         }
+    });
+});
+
+describe('escapeOutcome', () => {
+    describe('the map search: Escape clears the query', () => {
+        it('clears typed text, uses the key and leaves the box', () => {
+            expect(escapeOutcome({ value: 'grand', listOpen: true }))
+                .toEqual({ text: '', used: true, leave: true });
+        });
+
+        it('uses the key to close the home panel in an empty box', () => {
+            expect(escapeOutcome({ value: '', listOpen: false, homeOpen: true }).used).toBe(true);
+        });
+
+        it('leaves the key unused when there is nothing to clear', () => {
+            // So Escape in an empty box still reaches the station popup.
+            expect(escapeOutcome({ value: '', listOpen: false, homeOpen: false }))
+                .toEqual({ text: '', used: false, leave: true });
+        });
+    });
+
+    describe('a trip field: Escape undoes the edit in progress (#152)', () => {
+        it('puts back the picked station when the text was deleted', () => {
+            // The #152 repro: the field looked empty while the planner kept
+            // planning from Bedford Av.
+            expect(escapeOutcome({ value: '', listOpen: false, picked: 'Bedford Av' }))
+                .toEqual({ text: 'Bedford Av', used: true, leave: false });
+        });
+
+        it('puts back the picked station over text that was never picked', () => {
+            expect(escapeOutcome({ value: 'Grand Cen', listOpen: true, picked: 'Bedford Av' }))
+                .toEqual({ text: 'Bedford Av', used: true, leave: false });
+        });
+
+        it('closes an open list even when the text already matches', () => {
+            expect(escapeOutcome({ value: 'Bedford Av', listOpen: true, picked: 'Bedford Av' }).used)
+                .toBe(true);
+        });
+
+        it('empties typed text when nothing was picked yet', () => {
+            expect(escapeOutcome({ value: 'gra', listOpen: true, picked: '' }))
+                .toEqual({ text: '', used: true, leave: false });
+        });
+
+        it('leaves the key unused with nothing to undo, so the panel closes', () => {
+            expect(escapeOutcome({ value: 'Bedford Av', listOpen: false, picked: 'Bedford Av' }).used)
+                .toBe(false);
+            expect(escapeOutcome({ value: '', listOpen: false, picked: '' }).used).toBe(false);
+        });
+
+        it('keeps focus in the field either way', () => {
+            for (const value of ['', 'Grand Cen', 'Bedford Av']) {
+                expect(escapeOutcome({ value, listOpen: false, picked: 'Bedford Av' }).leave).toBe(false);
+            }
+        });
     });
 });

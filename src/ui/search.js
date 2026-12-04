@@ -49,6 +49,28 @@ export function idsFor(prefix) {
 }
 
 /**
+ * What Escape does in a search box (#152): the text the box shows afterwards,
+ * whether the key was used (so a listener further out leaves it alone), and
+ * whether focus leaves the box.
+ *
+ * The map's search clears its query. A trip field undoes the edit in progress:
+ * it goes back to the station it picked and keeps focus. With nothing to undo,
+ * the key stays unused and reaches the trip panel, which closes.
+ *
+ * Exported so the rules can be tested without a DOM.
+ *
+ * @param {{value: string, listOpen: boolean, homeOpen?: boolean, picked?: string|null}} state
+ *   picked: the trip field's picked station name ('' when none); null for the map's search
+ * @returns {{text: string, used: boolean, leave: boolean}}
+ */
+export function escapeOutcome({ value, listOpen, homeOpen = false, picked = null }) {
+    if (picked === null) {
+        return { text: '', used: Boolean(value) || listOpen || homeOpen, leave: true };
+    }
+    return { text: picked, used: listOpen || value !== picked, leave: false };
+}
+
+/**
  * One result row: the name, then the lines it serves and its borough.
  *
  * Two lines rather than one because twelve bullets will not sit beside a
@@ -118,7 +140,8 @@ function renderRow(entry, routeMap) {
  * @param {(station: object) => void} onSelect
  * @param {{idPrefix?: string, placeholder?: string, ariaLabel?: string,
  *          clearOnSelect?: boolean,
- *          emptyState?: {open: () => void, close: () => void, isOpen: () => boolean}}} [options]
+ *          emptyState?: {open: () => void, close: () => void, isOpen: () => boolean},
+ *          pickedName?: () => string}} [options]
  * @returns {{input: HTMLInputElement, wrapper: HTMLElement,
  *            setValue: (text: string) => void, clear: () => void}}
  */
@@ -141,6 +164,10 @@ export function buildSearch(stations, container, onSelect, options = {}) {
         // map's search, which opens when you click the box and gives way to the
         // results as you type. The trip planner's fields pass nothing.
         emptyState = null,
+        // A trip field's value is the station it picked, so its text must not
+        // drift from it (#152): the picked station's name, '' when none. The
+        // map's search passes nothing, because its text is a query.
+        pickedName = null,
     } = options;
     const ids = idsFor(idPrefix);
 
@@ -262,8 +289,12 @@ export function buildSearch(stations, container, onSelect, options = {}) {
 
     // Only the results. The home panel closes itself when focus or a click
     // goes somewhere other than the box and the panel, so Tab can reach its
-    // links.
-    input.addEventListener('blur', () => closeResults());
+    // links. A trip field also drops text that was never picked, so it can't
+    // show one station while the planner uses another.
+    input.addEventListener('blur', () => {
+        closeResults();
+        if (pickedName) input.value = pickedName();
+    });
 
     input.addEventListener('keydown', (e) => {
         const open = !results.classList.contains('hidden');
@@ -292,15 +323,20 @@ export function buildSearch(stations, container, onSelect, options = {}) {
                 break;
 
             case 'Escape': {
-                // Mark the key used only if there was a search to clear or a
-                // home panel to close, so Escape in an empty box still reaches
-                // the station popup.
-                const homeOpen = emptyState?.isOpen() ?? false;
-                if (input.value || open || homeOpen) e.preventDefault();
-                input.value = '';
+                // Marks the key used only when it changed something, so Escape
+                // in an empty map search still reaches the station popup, and
+                // Escape in an unedited trip field still closes the trip panel.
+                const out = escapeOutcome({
+                    value: input.value,
+                    listOpen: open,
+                    homeOpen: emptyState?.isOpen() ?? false,
+                    picked: pickedName ? pickedName() : null,
+                });
+                if (out.used) e.preventDefault();
+                input.value = out.text;
                 closeResults();
                 emptyState?.close();
-                input.blur();
+                if (out.leave) input.blur();
                 break;
             }
         }
