@@ -409,8 +409,17 @@ async function init() {
 
         const complex = complexOfStation(lastStation);
         setPageHead(stationPageMeta(complex, model, routeMap));
-        const path = complex ? stationPath(complex) : null;
-        if (!path || mode === 'none' || window.location.pathname === path) return;
+        // Without the station data a station gets no URL: the ids it has may
+        // not be MTA's. The address bar leaves the page it was on instead, so
+        // it never names a station other than the one showing.
+        const path = complex && !stationDataMissing() ? stationPath(complex) : null;
+        if (!path) {
+            if (mode !== 'none' && isPlacePath(window.location.pathname)) {
+                history.pushState(null, '', `/${window.location.search}${window.location.hash}`);
+            }
+            return;
+        }
+        if (mode === 'none' || window.location.pathname === path) return;
         setPath(path, mode === 'push' && !wasOpen ? 'push' : 'replace');
     }
 
@@ -443,28 +452,43 @@ async function init() {
         }
     };
 
+    // Station data failed to load: no stations.json, or the GTFS files fell
+    // back to the few stations built into the app. Pre-built pages then know
+    // more than the app does.
+    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData;
+    const isPlacePath = (path) => Boolean(parseStationPath(path)) || path.startsWith('/line/');
+
     const stationOfComplex = (complex) => ({
         id: complex.stationIds[0], name: complex.name,
         lat: complex.lat, lng: complex.lng, stationIds: complex.stationIds,
     });
 
     // Brings the page into line with the address bar: on first load, and on
-    // Back and Forward.
-    const syncFromUrl = () => {
+    // Back and Forward (fromHistory).
+    const syncFromUrl = ({ fromHistory = false } = {}) => {
         const path = window.location.pathname;
+
+        // Without the station data, station and line URLs belong to their
+        // pre-built pages, which know more than the app does: the app never
+        // takes one over. On first load the pre-built panel simply stays. When
+        // Back or Forward returns to one while the app shows something else,
+        // the page is loaded again, since the app can't rebuild a panel it has
+        // no data for. Only Back and Forward reload, so a reload can't repeat.
+        if (stationDataMissing() && isPlacePath(path)) {
+            const pageShown = parseStationPath(path) ? stationShown() : !linePanel.element.classList.contains('hidden');
+            if (fromHistory && (lastStation || activeLine || !pageShown)) window.location.reload();
+            return;
+        }
+
         const complexId = parseStationPath(path);
         if (complexId) {
             const complex = complexById.get(complexId);
             if (!complex) {
                 // A station id the data doesn't have. Vercel answers an address
                 // with no page with the 404 page (#119), so this is a page the
-                // build wrote that the app's data can't place.
-                // With no station data at all (stations.json failed to load),
-                // the pre-built panel is still the best answer there is, so it
-                // stays open on its own URL. Otherwise the data is newer than
-                // the page, and the panel is closed even when nothing is open
-                // yet, since a pre-built page arrives with its panel open.
-                if (complexById.size === 0) return;
+                // build wrote that the data, newer than the page, no longer
+                // has. The panel is closed even when nothing is open yet,
+                // since a pre-built page arrives with its panel open.
                 closeStation();
                 replaceWithHome();
                 return;
@@ -494,7 +518,7 @@ async function init() {
             }
         }
     };
-    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('popstate', () => syncFromUrl({ fromHistory: true }));
 
     popup.querySelector('.popup-close').addEventListener('click', () => dismissPopup());
 
@@ -528,9 +552,12 @@ async function init() {
     // without reloading the map. A station opened from a station replaces it;
     // anything else gets a history entry of its own, so Back (or ✕ on a
     // station reached from a line) returns to where the link was.
+    // Without the station data, links load their pre-built pages like any
+    // other link, so Back is an ordinary page back.
     const followPanelLink = (e) => {
         const link = e.target.closest('a[href^="/"]');
         if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (stationDataMissing()) return;
         const href = link.getAttribute('href');
         const complex = complexById.get(parseStationPath(href) ?? '');
         if (complex) {
@@ -822,11 +849,13 @@ async function init() {
     async function refreshAlerts() {
         try {
             const { alerts: fresh, updatedAt } = await fetchAlerts();
-            alerts = fresh ?? [];
             // The API answers with no alerts and no updatedAt until its first
             // fetch from MTA after a deploy. That is "not loaded yet", not good
-            // service.
-            alertsLoaded = Boolean(updatedAt);
+            // service, so it changes nothing: before the first real answer the
+            // line status stays empty, and after one its alerts are kept.
+            if (!updatedAt) return;
+            alerts = fresh ?? [];
+            alertsLoaded = true;
             setStationAlerts(map, alertedStationIds(alerts));
             updateLineStatus();
         } catch {
