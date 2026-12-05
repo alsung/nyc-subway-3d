@@ -215,6 +215,49 @@ describe('stationModel', () => {
         expect(html).not.toContain('data-dir="S"');
     });
 
+    it('swaps the labels, not the stops, where the line runs against them, as the M does on the Jamaica line', () => {
+        // Made-up M through Jay St's A41 platform, reversed there.
+        const m = stationModel(jay, {
+            meta, complexOf,
+            lineOrder: { M: { sections: [['A40', 'A41', 'A42']], reversed: ['A41'], hours: ALL_NIGHT } },
+        });
+        const [row] = m.rows;
+        expect(row.north).toEqual({ label: 'Outbound', stops: [{ name: 'High St', path: '/station/940-high-st' }] });
+        expect(row.south.label).toBe('Manhattan');
+        expect(row.south.stops.map(s => s.name)).toEqual(['Hoyt-Schermerhorn Sts']);
+    });
+
+    it('gives a "Last Stop" side with stops the other label, as at 34 St-Hudson Yards', () => {
+        const hy = buildStationMeta([
+            { gtfs_stop_id: '726', complex_id: '471', borough: 'M', north_direction_label: 'Last Stop', south_direction_label: 'Queens' },
+        ]);
+        const station = { complexId: '471', name: '34 St-Hudson Yards', stationIds: ['726'] };
+        const m = stationModel(station, {
+            meta: hy, complexOf: () => ({ complexId: '611', name: 'Times Sq-42 St' }),
+            lineOrder: { 7: { sections: [['725', '726']], hours: ALL_NIGHT } },
+        });
+        expect(m.rows[0].north).toEqual({ label: 'Queens', stops: [{ name: 'Times Sq-42 St', path: '/station/611-times-sq-42-st' }] });
+        expect(m.rows[0].south.stops).toEqual([]);
+    });
+
+    it('keeps compass names on their platforms when a reversed station has no labels', () => {
+        const m = stationModel(jay, {
+            meta: buildStationMeta([]), complexOf,
+            lineOrder: { M: { sections: [['A40', 'A41', 'A42']], reversed: ['A41'], hours: ALL_NIGHT } },
+        });
+        expect(m.rows[0].north.label).toBe('Northbound');
+        expect(m.rows[0].south.label).toBe('Southbound');
+    });
+
+    it('keeps "Last Stop" on a side with no stops', () => {
+        const end = stationModel(jay, {
+            meta: buildStationMeta([{ gtfs_stop_id: 'A41', complex_id: '636', borough: 'Bk', north_direction_label: 'Manhattan', south_direction_label: 'Last Stop' }]),
+            complexOf, lineOrder: { A: { sections: [['A40', 'A41']], hours: ALL_NIGHT } },
+        });
+        expect(end.rows[0].north.label).toBe('Manhattan');
+        expect(end.rows[0].south.label).toBe('Last Stop');
+    });
+
     it('has no rows without a stop order, and nothing to show for them', () => {
         const bare = stationModel(jay, { meta, lineOrder: {}, complexOf });
         expect(bare.rows).toEqual([]);

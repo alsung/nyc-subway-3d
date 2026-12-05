@@ -180,11 +180,11 @@ export function stationModel(complex, { meta, lineOrder, entrances = null, compl
         for (const id of ids) {
             const { prev, next } = neighbors(entry.sections, id);
             if (!prev.length && !next.length) continue;
-            const row = meta?.get(id);
+            const { north, south } = directionNames(meta?.get(id), entry.reversed?.includes(id), prev, next);
             rows.push({
                 routeIds: [routeId],
-                north: { label: row?.north || 'Northbound', stops: prev.map(linkFor) },
-                south: { label: row?.south || 'Southbound', stops: next.map(linkFor) },
+                north: { label: north, stops: prev.map(linkFor) },
+                south: { label: south, stops: next.map(linkFor) },
                 tag: hoursTag(entry, id),
             });
             break;
@@ -198,6 +198,25 @@ export function stationModel(complex, { meta, lineOrder, entrances = null, compl
         rows: mergeRows(rows),
     };
 }
+
+// What to call a line's two sides at a station: MTA's labels for its tracks,
+// swapped where the line runs against them (the M on the Jamaica line, see
+// reversedStations). The stops and the live times stay on their sides, since
+// an M's north platform at Marcy Av really does lead to Delancey St.
+//
+// MTA's labels at 34 St-Hudson Yards are backwards too: "Last Stop" names the
+// side trains leave toward Queens. A "Last Stop" side with stops, opposite a
+// side with none, takes the other label.
+function directionNames(row, reversed, prev, next) {
+    let north = row?.north;
+    let south = row?.south;
+    if (reversed) [north, south] = [south, north];
+    if (north === LAST_STOP && prev.length && !next.length) north = south;
+    if (south === LAST_STOP && next.length && !prev.length) south = north;
+    return { north: north || 'Northbound', south: south || 'Southbound' };
+}
+
+const LAST_STOP = 'Last Stop';
 
 /**
  * The whole station panel, as a pre-built page ships it open and popup.js

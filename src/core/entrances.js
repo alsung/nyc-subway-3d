@@ -94,6 +94,18 @@ export function indexByComplex(entrances) {
 }
 
 /**
+ * How many ways in a complex has, for the station panel's "28 entrances".
+ * Exit-only stairs don't count, since nobody can enter by them. Null when
+ * there is no entrance data for the complex.
+ *
+ * @param {ReturnType<typeof parseEntrances>|undefined} entrances one complex's
+ * @returns {number|null}
+ */
+export function entranceCount(entrances) {
+    return entrances ? entrances.filter(e => e.entry).length : null;
+}
+
+/**
  * The label a rider needs, or null when the entrance says nothing useful.
  *
  * Only about 175 of 2,120 entrances carry one. An ordinary two-way stair is

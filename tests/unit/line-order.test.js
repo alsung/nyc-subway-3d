@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     linePatterns, daytimeStations, lineSections, neighbors, buildLineOrder, serviceDays, lineHours,
-    linesByStation, linesKey,
+    linesByStation, linesKey, reversedStations, reversedAt,
 } from '../../src/core/line-order.js';
 
 // Real patterns for the G, A and 5, from scripts/build-line-order-fixture.mjs.
@@ -170,6 +170,68 @@ describe('buildLineOrder', () => {
         const result = buildLineOrder({ stopTimes, trips, stops, routes: [{ route_id: 'G', route_short_name: 'G' }], stations });
         expect(result.fallbacks).toEqual(['G']);
         expect(result.lines.G.sections).toEqual([['a', 'b', 'c']]);
+    });
+});
+
+// The Jamaica line from Delancey St (f) to Myrtle Av (a), made up but shaped
+// like the real one. The J and Z read from Jamaica (k) toward Manhattan (g);
+// the M reads from Manhattan (bl) the other way, out to Central Av (ce). The Z
+// skips a to d.
+const JAMAICA = {
+    J: { sections: [['k', 'a', 'b', 'c', 'd', 'e', 'f', 'g']] },
+    Z: { sections: [['k', 'e', 'f', 'g']] },
+    M: { sections: [['bl', 'f', 'e', 'd', 'c', 'b', 'a', 'ce']] },
+};
+
+describe('reversedStations', () => {
+    it('reverses the M where the J and Z outvote it, and on through the J-only stretch', () => {
+        expect(reversedStations(JAMAICA)).toEqual(new Map([['M', all('a', 'b', 'c', 'd', 'e', 'f')]]));
+    });
+
+    it('reverses nothing where one line meets one other with nothing to settle it', () => {
+        const { J, M } = JAMAICA;
+        expect(reversedStations({ J, M })).toEqual(new Map());
+    });
+
+    it('settles a tie only from a neighbor where the lines run the same way relative to each other', () => {
+        // A and B run opposite ways over x-z but the same way over a-b, so x
+        // takes its answer from z, not a.
+        const lines = {
+            A: { sections: [['a', 'b', 'x', 'z', 't']] },
+            B: { sections: [['z', 'x', 'a', 'b']] },
+            C: { sections: [['z', 't']] },
+        };
+        expect(reversedStations(lines)).toEqual(new Map([['B', all('x', 'z')]]));
+    });
+
+    it('answers for a set of routes, counting express routes as their line', () => {
+        const lineOrder = { M: { reversed: ['M16'] }, 6: { reversed: ['x'] } };
+        expect(reversedAt(lineOrder, ['M'], 'M16')).toBe(true);
+        expect(reversedAt(lineOrder, ['J', 'Z'], 'M16')).toBe(false);
+        expect(reversedAt(lineOrder, ['6X'], 'x')).toBe(true);
+        expect(reversedAt(lineOrder, null, 'M16')).toBe(false);
+    });
+
+    it('reverses nothing when every line runs the same way', () => {
+        const lines = {
+            A: { sections: [['x', 'y', 'z']] },
+            C: { sections: [['x', 'y', 'z']] },
+            E: { sections: [['w', 'y', 'z']] },
+        };
+        expect(reversedStations(lines)).toEqual(new Map());
+    });
+
+    it('is recorded by buildLineOrder, sorted', () => {
+        const { stopTimes, trips, stops } = feed([
+            ['J', 1, ['kS', 'aS', 'bS']],
+            ['Z', 1, ['kS', 'aS', 'bS']],
+            ['M', 1, ['bS', 'aS', 'ceS']],
+        ]);
+        const routes = ['J', 'Z', 'M'].map(id => ({ route_id: id, route_short_name: id }));
+        const stations = ['k', 'a', 'b', 'ce'].map(id => ({ gtfs_stop_id: id, daytime_routes: 'J Z M' }));
+        const { lines } = buildLineOrder({ stopTimes, trips, stops, routes, stations });
+        expect(lines.M.reversed).toEqual(['a', 'b']);
+        expect(lines.J.reversed).toBeUndefined();
     });
 });
 
