@@ -160,6 +160,106 @@ export function lineSections(patterns, daytime) {
 }
 
 /**
+ * The stations where a line's stop order runs against MTA's direction labels.
+ *
+ * MTA labels each station's two directions for the tracks it sits on, and
+ * every line through the station is read from its own north end. The two agree
+ * almost everywhere. The M breaks that: from Delancey St-Essex St to Myrtle Av
+ * it runs over the Jamaica line in the opposite direction to the J and Z, whose
+ * tracks the labels describe, so the station panel's labels for it come out
+ * backwards. The feed can't say this directly: each trip's platform letter
+ * follows the trip's own direction, not the track.
+ *
+ * So the lines at a station are compared with each other. Two lines that list
+ * the same station on the same side run the same way, and on opposite sides
+ * run opposite ways. The side with more lines is taken to match the labels and
+ * the other is reversed, so the J and Z outvote the M at Marcy Av. Where it is
+ * one line against one (only the J and M stop at Hewes St), each keeps what it
+ * was at the next station along that both stop at and that was decided. A line
+ * with nothing to compare with is never reversed.
+ *
+ * @param {Object<string, {sections: string[][]}>} lines line route id → its sections
+ * @returns {Map<string, Set<string>>} line route id → its reversed stations
+ */
+export function reversedStations(lines) {
+    const atStation = new Map();
+    for (const [line, { sections }] of Object.entries(lines)) {
+        for (const id of new Set(sections.flat())) {
+            const { prev, next } = neighbors(sections, id);
+            if (!atStation.has(id)) atStation.set(id, []);
+            atStation.get(id).push({ line, prev, next });
+        }
+    }
+
+    // station id → line → true when reversed, false when not, absent until known.
+    const state = new Map([...atStation.keys()].map(id => [id, new Map()]));
+    const ties = [];
+    for (const [id, here] of atStation) {
+        for (const group of runsTogether(here)) {
+            const reversedCount = group.filter(g => g.flipped).length;
+            const sameCount = group.length - reversedCount;
+            if (reversedCount === sameCount) {
+                ties.push({ id, group });
+                continue;
+            }
+            const minority = reversedCount < sameCount;
+            for (const g of group) state.get(id).set(g.line, g.flipped === minority);
+        }
+    }
+
+    let progress = true;
+    while (progress && ties.length) {
+        progress = false;
+        for (let i = ties.length - 1; i >= 0; i--) {
+            const { id, group } = ties[i];
+            const around = [...new Set(group.flatMap(g => [...g.prev, ...g.next]))].sort();
+            const from = around.find(y => group.every(g => state.get(y)?.has(g.line)));
+            if (!from) continue;
+            for (const g of group) state.get(id).set(g.line, state.get(from).get(g.line));
+            ties.splice(i, 1);
+            progress = true;
+        }
+    }
+
+    const reversed = new Map();
+    for (const [id, byLine] of state) {
+        for (const [line, isReversed] of byLine) {
+            if (!isReversed) continue;
+            if (!reversed.has(line)) reversed.set(line, new Set());
+            reversed.get(line).add(id);
+        }
+    }
+    return reversed;
+}
+
+// The lines at one station, split into groups that share a neighbor, each line
+// marked flipped when it runs opposite to the group's first line. A line that
+// shares nothing with another is left out: there is nothing to compare it with.
+function runsTogether(here) {
+    const sameSide = (a, b) => a.prev.some(x => b.prev.includes(x)) || a.next.some(x => b.next.includes(x));
+    const otherSide = (a, b) => a.prev.some(x => b.next.includes(x)) || a.next.some(x => b.prev.includes(x));
+    const seen = new Set();
+    const groups = [];
+    for (const start of here) {
+        if (seen.has(start)) continue;
+        seen.add(start);
+        const group = [{ ...start, flipped: false }];
+        for (let i = 0; i < group.length; i++) {
+            for (const other of here) {
+                if (seen.has(other)) continue;
+                const same = sameSide(group[i], other);
+                const opposite = otherSide(group[i], other);
+                if (same === opposite) continue;
+                seen.add(other);
+                group.push({ ...other, flipped: group[i].flipped !== opposite });
+            }
+        }
+        if (group.length > 1) groups.push(group);
+    }
+    return groups;
+}
+
+/**
  * The stations either side of one station on a line, from its sections.
  *
  * prev is toward the north end and next away from it. A junction has more than
@@ -304,7 +404,7 @@ export function lineHours(stopTimes, trips, stops, calendar, daytimeByLine) {
  * `fallbacks`. Hours are added only when calendar.txt is given.
  *
  * @param {{stopTimes: object[], trips: object[], stops: object[], routes: object[], stations: object[], calendar?: object[]}} feed
- * @returns {{lines: Object<string, {sections: string[][], hours?: object}>, fallbacks: string[], empty: string[]}}
+ * @returns {{lines: Object<string, {sections: string[][], reversed?: string[], hours?: object}>, fallbacks: string[], empty: string[]}}
  */
 export function buildLineOrder({ stopTimes, trips, stops, routes, stations, calendar = [] }) {
     const shortName = new Map(routes.map(r => [r.route_id, r.route_short_name || r.route_id]));
@@ -320,6 +420,7 @@ export function buildLineOrder({ stopTimes, trips, stops, routes, stations, cale
         if (sections.length) lines[line] = { sections };
         else empty.push(line);
     }
+    for (const [line, ids] of reversedStations(lines)) lines[line].reversed = [...ids].sort();
 
     if (calendar.length) {
         const daytimeByLine = new Map(Object.entries(lines).map(([line, { sections }]) => [line, [...new Set(sections.flat())]]));

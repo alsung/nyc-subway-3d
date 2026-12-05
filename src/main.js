@@ -10,6 +10,7 @@ import { addPlatformLayer, setPlatformsFor } from './scene/platform-layer.js';
 import { setLineVisibility, highlightLine, clearLineHighlight, dimAllLines, showTripPath, highlightStations, onLitLine } from './scene/lines.js';
 import { nearestWithin, targetSize, POINTER_TARGET_PX } from './scene/hit-test.js';
 import { linesByStation } from './core/line-order.js';
+import { entranceCount } from './core/entrances.js';
 import { addTrainLayer, buildRouteIndex, createTrainState, syncTrains, setTrainVisibility, setTrainsEnabled, startTrainLoop } from './scene/train-layer.js';
 import { flyToStation, fitPadding } from './ui/camera.js';
 import { buildLinesPanel } from './ui/lines-panel.js';
@@ -163,7 +164,7 @@ async function init() {
         return stationModel(complex, {
             meta: stationMeta,
             lineOrder,
-            entrances: entrancesByComplex.get(String(complex.complexId))?.length ?? null,
+            entrances: entranceCount(entrancesByComplex.get(String(complex.complexId))),
             complexOf: complexForStation,
             nameOf: (id) => stationById.get(id)?.name,
         });
@@ -273,6 +274,24 @@ async function init() {
         history.replaceState(null, '', `/${window.location.search}${window.location.hash}`);
     };
 
+    // On a phone the station and line panels, Status and Lines are all bottom
+    // sheets in the same place, so the one opened last is the only one shown.
+    // Status and Lines open from the hash; closeHashSheet takes it off the
+    // current entry, and the hashchange it sends closes them as Back would.
+    // It goes by what is showing as well as by the hash, since Back to a
+    // station from a sheet changes the path too, and then no hashchange comes.
+    const onPhone = () => Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
+    const SHEET_HASHES = ['#alerts', '#lines'];
+    const hashSheetOpen = () => onPhone() && SHEET_HASHES.includes(window.location.hash);
+    const sheetShowing = () => ['alerts-panel', 'lines-panel']
+        .some(id => document.getElementById(id)?.classList.contains('hidden') === false);
+    const closeHashSheet = () => {
+        if (!onPhone()) return;
+        if (hashSheetOpen()) history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}`);
+        else if (!sheetShowing()) return;
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+
     // Sets the route dimming from what is on screen: an open trip dims every
     // route under its own path, a line view dims all but its line, and
     // otherwise nothing is dimmed. Re-run after anything changes the dimming
@@ -321,6 +340,7 @@ async function init() {
 
     const showLine = (routeId) => {
         searchHome?.close();
+        closeHashSheet();
         if (activeLine === routeId) return;
         activeLine = routeId;
         const model = lineModel(routeId, {
@@ -369,6 +389,7 @@ async function init() {
     // is already right.
     function openStation(station, { history: mode = 'push' } = {}) {
         searchHome?.close();
+        closeHashSheet();
         const wasOpen = lastStation !== null && !popup.classList.contains('hidden');
         clearLine();
         lastStation = withComplex(station);
@@ -397,11 +418,16 @@ async function init() {
         applyHighlight();
     };
 
-    const dismissPopup = () => {
-        const wasOpen = lastStation !== null;
+    // ✕ and Escape step back over a station entry we pushed, so Back and ✕ do
+    // the same thing. toTrip is for "‹ Trip" and the Trip button: stepping back
+    // there would land on whatever opened the station, and a line it was opened
+    // from would reopen over the trip, so the URL goes home instead.
+    // A pre-built panel the data couldn't place counts as open too.
+    const dismissPopup = ({ toTrip = false } = {}) => {
+        const wasOpen = lastStation !== null || !popup.classList.contains('hidden');
         closeStation();
         if (wasOpen && parseStationPath(window.location.pathname)) {
-            if (isPushedEntry()) history.back();
+            if (isPushedEntry() && !toTrip) history.back();
             else replaceWithHome();
         }
     };
@@ -421,10 +447,13 @@ async function init() {
             if (!complex) {
                 // A station id the data doesn't have. Vercel answers an address
                 // with no page with the 404 page (#119), so this is a page the
-                // build wrote that the app's data can't place, as when
-                // stations.json or the GTFS files fail to load.
-                // Closed even when nothing is open yet: a pre-built page whose
-                // station the data no longer has arrives with its panel open.
+                // build wrote that the app's data can't place.
+                // With no station data at all (stations.json failed to load),
+                // the pre-built panel is still the best answer there is, so it
+                // stays open on its own URL. Otherwise the data is newer than
+                // the page, and the panel is closed even when nothing is open
+                // yet, since a pre-built page arrives with its panel open.
+                if (complexById.size === 0) return;
                 closeStation();
                 replaceWithHome();
                 return;
@@ -456,7 +485,7 @@ async function init() {
     };
     window.addEventListener('popstate', syncFromUrl);
 
-    popup.querySelector('.popup-close').addEventListener('click', dismissPopup);
+    popup.querySelector('.popup-close').addEventListener('click', () => dismissPopup());
 
     // A station or line opened while the trip planner is open covers it (#154):
     // one left panel at a time on desktop, one sheet on a phone. "‹ Trip" in the
@@ -468,8 +497,20 @@ async function init() {
     const placeOpen = () => !popup.classList.contains('hidden') || !linePanel.element.classList.contains('hidden');
     const backButtons = [popup, linePanel.element].map(panel => panel.querySelector('.place-back'));
     const syncTripBack = () => backButtons.forEach(b => b.classList.toggle('hidden', !tripOpen()));
-    backButtons[0].addEventListener('click', dismissPopup);
+    backButtons[0].addEventListener('click', () => dismissPopup({ toTrip: true }));
     backButtons[1].addEventListener('click', closeLine);
+
+    // Status or Lines opened over a station or line on a phone closes it, by
+    // the rule at closeHashSheet. The URL goes home rather than back, so Back
+    // from the sheet returns to the station or line.
+    window.addEventListener('hashchange', () => {
+        if (!hashSheetOpen()) return;
+        if (lastStation || !popup.classList.contains('hidden')) {
+            closeStation();
+            if (parseStationPath(window.location.pathname)) replaceWithHome();
+        }
+        if (activeLine) closeLine();
+    });
 
     // The panels' links are real URLs, so they open in a new tab and work for
     // crawlers on the pre-built pages. A plain click is handled here instead,
@@ -605,7 +646,7 @@ async function init() {
     // toggle.
     document.getElementById('btn-trip').addEventListener('click', () => {
         searchHome?.close();
-        if (tripOpen() && lastStation) dismissPopup();
+        if (tripOpen() && lastStation) dismissPopup({ toTrip: true });
         if (tripOpen() && activeLine) closeLine();
         syncTripBack();
     });
@@ -616,7 +657,9 @@ async function init() {
     // GTFS IDs, so we fetch each in parallel and merge, deduped by tripId. Failed
     // fetches are skipped. Returns a sorted array, or null when there are none.
     async function getArrivals(station) {
-        const ids = station.stationIds ?? stationGroups.get(station.id) ?? [station.id];
+        // The whole complex, not just the clicked dot: at platform zoom a dot
+        // is one platform, but the panel lists every line in the complex.
+        const ids = stationGroups.get(station.id) ?? station.stationIds ?? [station.id];
         // allSettled, not all: a rejected request has to stay distinguishable
         // from a station with no service. mergeArrivalResults keeps the outcome.
         const settled = await Promise.allSettled(ids.map(id => fetchArrivals(id)));
@@ -765,9 +808,12 @@ async function init() {
     // do about an alerts outage.
     async function refreshAlerts() {
         try {
-            const { alerts: fresh } = await fetchAlerts();
+            const { alerts: fresh, updatedAt } = await fetchAlerts();
             alerts = fresh ?? [];
-            alertsLoaded = true;
+            // The API answers with no alerts and no updatedAt until its first
+            // fetch from MTA after a deploy. That is "not loaded yet", not good
+            // service.
+            alertsLoaded = Boolean(updatedAt);
             setStationAlerts(map, alertedStationIds(alerts));
             updateLineStatus();
         } catch {

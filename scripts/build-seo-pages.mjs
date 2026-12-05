@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { parseStops, parseRoutes, buildStationComplexes } from '../src/core/gtfs-parser.js';
 import { buildStationMeta, complexIdIndex } from '../src/core/station-meta.js';
-import { parseEntrances, indexByComplex } from '../src/core/entrances.js';
+import { parseEntrances, indexByComplex, entranceCount } from '../src/core/entrances.js';
 import {
     escapeHtml, stationModel, lineModel, stationPanelElementHtml, linePanelElementHtml, searchHomeElementHtml,
     homeLinesHtml,
@@ -185,7 +185,7 @@ export function buildPages(read) {
     const stationPages = [...complexById.values()].map(complex => {
         const model = stationModel(complex, {
             meta, lineOrder, ...lookups,
-            entrances: entrances.get(String(complex.complexId))?.length ?? null,
+            entrances: entranceCount(entrances.get(String(complex.complexId))),
         });
         const head = stationPageMeta(complex, model, routeMap);
         return { ...head, jsonLd: stationJsonLd(complex, head), panelHtml: stationPanelElementHtml(model, routeMap) };

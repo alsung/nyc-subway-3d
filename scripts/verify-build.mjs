@@ -147,6 +147,9 @@ try {
         problems.push('dist/line-order.json has a line with no sections');
     } else if (!byLine.every(l => Array.isArray(l.hours?.days) && 'night' in l.hours)) {
         problems.push('dist/line-order.json has a line with no hours');
+    } else if (!byLine.every(l => l.reversed === undefined
+        || (Array.isArray(l.reversed) && l.reversed.every(id => l.sections.some(s => s.includes(id)))))) {
+        problems.push('dist/line-order.json has a reversed station that is not on its line');
     }
 } catch (err) {
     problems.push(`dist/line-order.json unreadable — did prebuild (scripts/download-gtfs.sh) run? (${err.message})`);
