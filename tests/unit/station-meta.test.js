@@ -24,6 +24,13 @@ const ROWS = [
     // dataset lists the display name, which is what breaks a naive id match.
     { gtfs_stop_id: '902', borough: 'M',  daytime_routes: 'S',
       north_direction_label: 'Last Stop', south_direction_label: 'Grand Central' },
+    // 34 St-Hudson Yards, whose labels are backwards: 7 trains leave for
+    // Queens from the N platform.
+    { gtfs_stop_id: '726', borough: 'M',  daytime_routes: '7',
+      north_direction_label: 'Last Stop', south_direction_label: 'Queens' },
+    // Marcy Av, labeled for the J's tracks.
+    { gtfs_stop_id: 'M16', borough: 'Bk', daytime_routes: 'J M Z',
+      north_direction_label: 'Outbound',  south_direction_label: 'Manhattan' },
 ];
 const meta = buildStationMeta(ROWS);
 
@@ -132,7 +139,19 @@ describe('directionLabel', () => {
 
     it('does not substitute a borough for a meaningful label', () => {
         // 101 northbound is "Last Stop"; that is information, not a placeholder.
-        expect(directionLabel(meta, '101', 'N', 'R45')).toBe('Last Stop');
+        expect(directionLabel(meta, '101', 'N', '101')).toBe('Last Stop');
+    });
+
+    it('lets the train decide where one direction is "Last Stop", for Hudson Yards\' backwards labels', () => {
+        expect(directionLabel(meta, '726', 'N', '701')).toBe('Queens');
+        expect(directionLabel(meta, '726', 'S', '726S')).toBe('Last Stop');
+        expect(directionLabel(meta, '101', 'S', '142')).toBe('Manhattan');
+    });
+
+    it('reads the other direction\'s label for a line that runs against the station\'s labels', () => {
+        // A Manhattan-bound M at Marcy Av stops at the N platform.
+        expect(directionLabel(meta, 'M16', 'N', 'G08', { reversed: true })).toBe('Manhattan');
+        expect(directionLabel(meta, 'M16', 'N', 'G08')).not.toBe('Manhattan');
     });
 });
 

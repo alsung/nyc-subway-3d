@@ -9,7 +9,7 @@ import { addEntranceLayer, setEntrancesFor } from './scene/entrances.js';
 import { addPlatformLayer, setPlatformsFor } from './scene/platform-layer.js';
 import { setLineVisibility, highlightLine, clearLineHighlight, dimAllLines, showTripPath, highlightStations, onLitLine } from './scene/lines.js';
 import { nearestWithin, targetSize, POINTER_TARGET_PX } from './scene/hit-test.js';
-import { linesByStation } from './core/line-order.js';
+import { linesByStation, reversedAt } from './core/line-order.js';
 import { entranceCount } from './core/entrances.js';
 import { addTrainLayer, buildRouteIndex, createTrainState, syncTrains, setTrainVisibility, setTrainsEnabled, startTrainLoop } from './scene/train-layer.js';
 import { flyToStation, fitPadding } from './ui/camera.js';
@@ -142,11 +142,16 @@ async function init() {
     // through this before it is stored, because a station that reaches the
     // popup knowing only its own id loses the other platforms' metadata: the
     // direction labels for the 7 and the shuttle at Times Sq live on records
-    // the 1/2/3 id has never heard of. A map click already carries the full
-    // set; search and the alerts panel do not.
-    const withComplex = (station) => station.stationIds
-        ? station
-        : { ...station, stationIds: stationGroups.get(station.id) ?? [station.id] };
+    // the 1/2/3 id has never heard of. A click on one platform's dot at street
+    // zoom carries only that platform, so it is widened too, and the arrivals,
+    // their labels and the panel all cover the same complex.
+    // Only an MTA complex is used. Without stations.json the groups fall back
+    // to station names, and the six "86 St" stations would become one.
+    const withComplex = (station) => ({
+        ...station,
+        stationIds: (complexOf.get(station.id) && stationGroups.get(station.id))
+            || station.stationIds || [station.id],
+    });
 
     // Entrances belong to the complex, so a station opened from search and the
     // same station clicked on the map resolve to the same set. A station with
@@ -340,8 +345,10 @@ async function init() {
 
     const showLine = (routeId) => {
         searchHome?.close();
-        closeHashSheet();
+        // After the same-line check: tapping Status or Lines changes the hash,
+        // which runs this again for the line already showing.
         if (activeLine === routeId) return;
+        closeHashSheet();
         activeLine = routeId;
         const model = lineModel(routeId, {
             lineOrder, routeMap,
@@ -423,8 +430,12 @@ async function init() {
     // there would land on whatever opened the station, and a line it was opened
     // from would reopen over the trip, so the URL goes home instead.
     // A pre-built panel the data couldn't place counts as open too.
+    // The station panel is showing, whether the app opened it or it is a
+    // pre-built page's panel kept when the data failed to load.
+    const stationShown = () => !popup.classList.contains('hidden');
+
     const dismissPopup = ({ toTrip = false } = {}) => {
-        const wasOpen = lastStation !== null || !popup.classList.contains('hidden');
+        const wasOpen = lastStation !== null || stationShown();
         closeStation();
         if (wasOpen && parseStationPath(window.location.pathname)) {
             if (isPushedEntry() && !toTrip) history.back();
@@ -468,7 +479,7 @@ async function init() {
             return;
         }
 
-        if (lastStation) closeStation();
+        if (lastStation || stationShown()) closeStation();
 
         const routeId = parseLinePath(path, allRouteIds);
         if (routeId) showLine(routeId);
@@ -505,7 +516,7 @@ async function init() {
     // from the sheet returns to the station or line.
     window.addEventListener('hashchange', () => {
         if (!hashSheetOpen()) return;
-        if (lastStation || !popup.classList.contains('hidden')) {
+        if (lastStation || stationShown()) {
             closeStation();
             if (parseStationPath(window.location.pathname)) replaceWithHome();
         }
@@ -646,7 +657,7 @@ async function init() {
     // toggle.
     document.getElementById('btn-trip').addEventListener('click', () => {
         searchHome?.close();
-        if (tripOpen() && lastStation) dismissPopup({ toTrip: true });
+        if (tripOpen() && stationShown()) dismissPopup({ toTrip: true });
         if (tripOpen() && activeLine) closeLine();
         syncTripBack();
     });
@@ -656,10 +667,12 @@ async function init() {
     // object with stationIds already resolved; a station complex spans several
     // GTFS IDs, so we fetch each in parallel and merge, deduped by tripId. Failed
     // fetches are skipped. Returns a sorted array, or null when there are none.
+    // Whether any of these lines runs against MTA's direction labels at this
+    // platform, so the arrival tabs agree with Next stops (the M at Marcy Av).
+    const isReversed = (routeIds, stopId) => reversedAt(lineOrder, routeIds, stopId);
+
     async function getArrivals(station) {
-        // The whole complex, not just the clicked dot: at platform zoom a dot
-        // is one platform, but the panel lists every line in the complex.
-        const ids = stationGroups.get(station.id) ?? station.stationIds ?? [station.id];
+        const ids = station.stationIds ?? stationGroups.get(station.id) ?? [station.id];
         // allSettled, not all: a rejected request has to stay distinguishable
         // from a station with no service. mergeArrivalResults keeps the outcome.
         const settled = await Promise.allSettled(ids.map(id => fetchArrivals(id)));
@@ -678,7 +691,7 @@ async function init() {
         // refreshRT already retries every 30s, and looping against an API that
         // is genuinely down helps nobody.
         showPopup(popup, station, routeMap, result, highlight,
-            () => openStationPopup(station), alerts, stationMeta);
+            () => openStationPopup(station), alerts, stationMeta, isReversed);
     }
 
     // Open when the home page loads on a wide screen, where it sits over New
@@ -785,7 +798,7 @@ async function init() {
                 const result = await getArrivals(station);
                 if (lastStation === station && !popup.classList.contains('hidden')) {
                     showPopup(popup, station, routeMap, result, highlight,
-                        () => openStationPopup(station), alerts, stationMeta);
+                        () => openStationPopup(station), alerts, stationMeta, isReversed);
                 }
             }
         } catch {

@@ -208,12 +208,12 @@ export function stationModel(complex, { meta, lineOrder, entrances = null, compl
 // side trains leave toward Queens. A "Last Stop" side with stops, opposite a
 // side with none, takes the other label.
 function directionNames(row, reversed, prev, next) {
-    let north = row?.north || 'Northbound';
-    let south = row?.south || 'Southbound';
+    let north = row?.north;
+    let south = row?.south;
     if (reversed) [north, south] = [south, north];
     if (north === LAST_STOP && prev.length && !next.length) north = south;
     if (south === LAST_STOP && next.length && !prev.length) south = north;
-    return { north, south };
+    return { north: north || 'Northbound', south: south || 'Southbound' };
 }
 
 const LAST_STOP = 'Last Stop';

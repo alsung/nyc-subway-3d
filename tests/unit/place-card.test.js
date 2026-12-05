@@ -240,6 +240,15 @@ describe('stationModel', () => {
         expect(m.rows[0].south.stops).toEqual([]);
     });
 
+    it('keeps compass names on their platforms when a reversed station has no labels', () => {
+        const m = stationModel(jay, {
+            meta: buildStationMeta([]), complexOf,
+            lineOrder: { M: { sections: [['A40', 'A41', 'A42']], reversed: ['A41'], hours: ALL_NIGHT } },
+        });
+        expect(m.rows[0].north.label).toBe('Northbound');
+        expect(m.rows[0].south.label).toBe('Southbound');
+    });
+
     it('keeps "Last Stop" on a side with no stops', () => {
         const end = stationModel(jay, {
             meta: buildStationMeta([{ gtfs_stop_id: 'A41', complex_id: '636', borough: 'Bk', north_direction_label: 'Manhattan', south_direction_label: 'Last Stop' }]),

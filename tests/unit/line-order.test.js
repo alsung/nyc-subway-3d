@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     linePatterns, daytimeStations, lineSections, neighbors, buildLineOrder, serviceDays, lineHours,
-    linesByStation, linesKey, reversedStations,
+    linesByStation, linesKey, reversedStations, reversedAt,
 } from '../../src/core/line-order.js';
 
 // Real patterns for the G, A and 5, from scripts/build-line-order-fixture.mjs.
@@ -191,6 +191,25 @@ describe('reversedStations', () => {
     it('reverses nothing where one line meets one other with nothing to settle it', () => {
         const { J, M } = JAMAICA;
         expect(reversedStations({ J, M })).toEqual(new Map());
+    });
+
+    it('settles a tie only from a neighbor where the lines run the same way relative to each other', () => {
+        // A and B run opposite ways over x-z but the same way over a-b, so x
+        // takes its answer from z, not a.
+        const lines = {
+            A: { sections: [['a', 'b', 'x', 'z', 't']] },
+            B: { sections: [['z', 'x', 'a', 'b']] },
+            C: { sections: [['z', 't']] },
+        };
+        expect(reversedStations(lines)).toEqual(new Map([['B', all('x', 'z')]]));
+    });
+
+    it('answers for a set of routes, counting express routes as their line', () => {
+        const lineOrder = { M: { reversed: ['M16'] }, 6: { reversed: ['x'] } };
+        expect(reversedAt(lineOrder, ['M'], 'M16')).toBe(true);
+        expect(reversedAt(lineOrder, ['J', 'Z'], 'M16')).toBe(false);
+        expect(reversedAt(lineOrder, ['6X'], 'x')).toBe(true);
+        expect(reversedAt(lineOrder, null, 'M16')).toBe(false);
     });
 
     it('reverses nothing when every line runs the same way', () => {

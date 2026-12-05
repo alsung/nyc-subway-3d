@@ -126,7 +126,7 @@ export function fillAlertBand(band, matched, routeMap) {
  * failed, partial data, and delayed data. onRetry is invoked by the retry
  * button shown in the error state.
  */
-export function showPopup(popup, station, routeMap, result, onLineSelect, onRetry, alerts, stationMeta) {
+export function showPopup(popup, station, routeMap, result, onLineSelect, onRetry, alerts, stationMeta, isReversed = () => false) {
     const { status = 'error', arrivals = [], updatedAt = null, failedCount = 0 } = result ?? {};
 
     const seenRoutes = [...new Set(arrivals.map(a => a.routeId))];
@@ -196,14 +196,11 @@ export function showPopup(popup, station, routeMap, result, onLineSelect, onRetr
         selection.trunkKey = activeTrunk?.key ?? null;
         selection.dir = activeDir;
 
+        const stopId = stopIdForTrunk(stationMeta, stationIds, routeLabelsFor(routeIds, routeMap));
+        const reversed = isReversed(routeIds, stopId);
         const tabs = dirs.map(d => ({
             dir: d,
-            label: directionLabel(
-                stationMeta,
-                stopIdForTrunk(stationMeta, stationIds, routeLabelsFor(routeIds, routeMap)),
-                d,
-                split[d][0]?.destination,
-            ),
+            label: directionLabel(stationMeta, stopId, d, split[d][0]?.destination, { reversed }),
         }));
 
         renderTabs(popup, tabs, activeDir, (d) => { activeDir = d; renderForTrunk(); });

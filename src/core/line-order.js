@@ -207,13 +207,18 @@ export function reversedStations(lines) {
         }
     }
 
+    // A neighbor settles a tie only if its lines run relative to each other
+    // the way they do here, so a decision never jumps to another stretch.
+    const settles = (y, group) => group.every(g => state.get(y)?.has(g.line))
+        && new Set(group.map(g => state.get(y).get(g.line) !== g.flipped)).size === 1;
+
     let progress = true;
     while (progress && ties.length) {
         progress = false;
         for (let i = ties.length - 1; i >= 0; i--) {
             const { id, group } = ties[i];
             const around = [...new Set(group.flatMap(g => [...g.prev, ...g.next]))].sort();
-            const from = around.find(y => group.every(g => state.get(y)?.has(g.line)));
+            const from = around.find(y => settles(y, group));
             if (!from) continue;
             for (const g of group) state.get(id).set(g.line, state.get(from).get(g.line));
             ties.splice(i, 1);
@@ -230,6 +235,18 @@ export function reversedStations(lines) {
         }
     }
     return reversed;
+}
+
+/**
+ * Whether any of these lines runs against MTA's direction labels at this
+ * station, from line-order.json. Express routes count as their line.
+ *
+ * @param {Object<string, {reversed?: string[]}>} lineOrder
+ * @param {string[]|null} routeIds
+ * @param {string} stationId
+ */
+export function reversedAt(lineOrder, routeIds, stationId) {
+    return (routeIds ?? []).some(id => lineOrder?.[expressParent(id) ?? id]?.reversed?.includes(stationId));
 }
 
 // The lines at one station, split into groups that share a neighbor, each line
