@@ -952,7 +952,9 @@ returned **200 `text/html`** — the SPA rewrite in `vercel.json` serves `index.
 for any path that is not a real file, so crawlers were parsing 1.4 KB of markup as
 robots syntax. That is the same catch-all that once served the app shell for missing
 GTFS files and kept a broken data pipeline invisible for weeks. Both `robots.txt` and
-`sitemap.xml` are now real files in `public/`.
+`sitemap.xml` became real files in `public/`. Phase 11 later moved the sitemap into the
+build, which writes `dist/sitemap.xml` with every station and line page (#118), and
+removed the catch-all rewrite, so a missing path now gets a real 404 (#119).
 
 **Performance is 45 and is not being chased.** The breakdown is FCP 0.9 s and CLS
 0.018 — both good — against a Total Blocking Time of **3,690 ms**. That is the main
@@ -2354,7 +2356,10 @@ vercel deploy --prod
 `vercel.json` configures:
 - Build command: `npm run build`
 - Output directory: `dist/`
-- SPA rewrite: all routes → `index.html`
+- Rewrites for `/verify` and `/reset-password` only. Every other path is a real
+  file, a pre-built station or line page, or the 404 page (#119)
+- `trailingSlash: false`, and a `/status` redirect to the uptime page
+- The CSP and security headers, and `X-Robots-Tag: noindex` on the data files (#174)
 - Asset cache headers: `Cache-Control: public, max-age=31536000, immutable` for hashed chunks
 
 ### Go Proxy — Phase 4 (Fly.io) — retired 2026-08-12
