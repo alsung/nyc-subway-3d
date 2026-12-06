@@ -140,6 +140,8 @@ One flat Go `package main`. Files are grouped by area, each with its
   - `feed-check.yml`: MTA feed invariants, weekly.
   - `pages.yml`: publishes the architecture map.
 - `incidents/` holds incident write-ups, from `template.md`.
+- `AGENTS.md` is Codex's instructions. It points here and adds only Codex's
+  role (see Codex below), so conventions live in this file alone.
 - `grafana/` holds the API dashboard.
 
 ## Patterns and rules
@@ -200,27 +202,40 @@ One flat Go `package main`. Files are grouped by area, each with its
   - Before it merges, check `CLAUDE.md` against everything the phase changed.
 - Every PR body has a Testing section: automated, manual happy path, each
   degraded state, regression.
+- Before a ticket PR or small fix merges, `/codex review` checks it against its
+  base. Before a phase PR merges, `/review` covers the whole phase (see Codex).
 - No `Co-Authored-By`, `Claude-Session` or "Generated with Claude Code" lines
   in commits or PR bodies.
 - README "Branches and releases" has the commands.
 
 ## gstack
 
-Use the `/browse` skill from gstack for all web browsing. Never use
-`mcp__claude-in-chrome__*` tools directly. Its headless Chromium has no WebGL,
-so the app shows its "Something went wrong loading the map" screen there. For
-checks that need the map, drive a build with Playwright from `node_modules`
-(it has WebGL), as `scripts/measure-startup.mjs` does.
+Installed: the core skills (`/review`, `/qa`, `/gstack-ship`, `/plan-eng-review`
+and the rest) plus `/browse`, `/health`, `/test-audit` and `/codex`. `/cso` and
+`/investigate` no longer exist; for a security audit, ask for one in plain words.
 
-Available gstack skills:
-- `/office-hours` `/plan-ceo-review` `/plan-eng-review` `/plan-design-review`
-- `/design-consultation` `/design-shotgun` `/design-html` `/design-review`
-- `/review` `/deslop-shared-libs` `/test-audit`
-- `/ship` `/eval-plan` `/land-and-deploy` `/canary` `/benchmark`
-- `/browse` `/connect-chrome` `/scrape` `/setup-browser-cookies`
-- `/qa` `/qa-only` `/cso`
-- `/setup-deploy` `/setup-gbrain`
-- `/retro` `/investigate` `/document-release` `/document-generate`
-- `/codex` `/autoplan` `/plan-devex-review` `/devex-review`
-- `/careful` `/freeze` `/guard` `/unfreeze`
-- `/gstack-upgrade` `/learn`
+Use `/browse` for all web browsing. Never use `mcp__claude-in-chrome__*` tools
+directly. Its headless Chromium has no WebGL, so the app shows its "Something
+went wrong loading the map" screen there. For checks that need the map, drive a
+build with Playwright from `node_modules` (it has WebGL), as
+`scripts/measure-startup.mjs` does.
+
+## Codex
+
+Codex is a second reviewer and plan critic, a different model checking Claude's
+work. By default it doesn't build: Claude Code writes the code and runs the
+tests, builds and browser checks. The exception is a ticket handed to Codex on
+purpose (Parallel work below), which follows `AGENTS.md`'s Building rules.
+Codex reads `AGENTS.md`, which sends it here and adds its own rules. Everything Codex finds is a recommendation; Claude
+checks each finding against the code before acting on it, and the user decides.
+
+| Stage | Command | What it does |
+|---|---|---|
+| Plan | `/codex <the plan, or a question about it>` | Before the user approves pseudocode, Codex lists the assumptions the plan rests on and checks them against the code and the real data. |
+| Ticket PR | `/codex review` | After the handoff and before the merge, Codex reviews the branch against its base (`phase-N`, or `master` for a small fix). `/codex challenge` is the adversarial version, for risky changes. |
+| Phase PR | `/review` | gstack's review runs Codex as one of its reviewers on the whole phase diff before it merges into `master`. |
+| Parallel work | T3 Code `delegate_task` to Codex | Optional: one ticket in its own worktree while Claude does another. Same rules: pseudocode first, and the user runs git. |
+
+`/codex` runs `codex exec` from this Claude thread, so it shows in T3 as a
+shell command with its output, not as a thread of its own. A delegated task gets
+its own Codex thread in T3. Codex runs on the user's ChatGPT plan.
