@@ -953,7 +953,7 @@ for any path that is not a real file, so crawlers were parsing 1.4 KB of markup 
 robots syntax. That is the same catch-all that once served the app shell for missing
 GTFS files and kept a broken data pipeline invisible for weeks. Both `robots.txt` and
 `sitemap.xml` became real files in `public/`. Phase 11 later moved the sitemap into the
-build, which writes `dist/sitemap.xml` with every station and line page (#118), and
+build, which writes `dist/sitemap.xml` with every station and line page (#155), and
 removed the catch-all rewrite, so a missing path now gets a real 404 (#119).
 
 **Performance is 45 and is not being chased.** The breakdown is FCP 0.9 s and CLS
@@ -1953,7 +1953,7 @@ Make the accounts from Phase 9 safe before any traffic push: account deletion th
 ## 20. Phase 11 — SEO + Shareable URLs
 
 ### Goal
-Give search engines and people something to link to. Today the site is one indexable URL with no body text, and the `vercel.json` catch-all returns 200 for any path. Generic map searches can't be won, so the plan targets long-tail searches for individual stations and lines, with a page for each. Distribution (Reddit, Show HN) brings the first visitors. Phase 10 had to ship first, so that traffic arrives to rate limits, a CSP and working alerts.
+Give search engines and people something to link to. Before this phase the site was one indexable URL with no body text, and the `vercel.json` catch-all returned 200 for any path. Generic map searches can't be won, so the plan targets long-tail searches for individual stations and lines, with a page for each. Distribution (Reddit, Show HN) brings the first visitors. Phase 10 had to ship first, so that traffic arrives to rate limits, a CSP and working alerts.
 
 ### Status — next
 
@@ -2356,9 +2356,10 @@ vercel deploy --prod
 `vercel.json` configures:
 - Build command: `npm run build`
 - Output directory: `dist/`
-- Rewrites for `/verify` and `/reset-password` only. Every other path is a real
-  file, a pre-built station or line page, or the 404 page (#119)
-- `trailingSlash: false`, and a `/status` redirect to the uptime page
+- A `/status` redirect to the uptime page, and rewrites for `/verify` and
+  `/reset-password` only. Every other path is a real file, a pre-built station
+  or line page, or the 404 page (#119)
+- `trailingSlash: false`
 - The CSP and security headers, and `X-Robots-Tag: noindex` on the data files (#174)
 - Asset cache headers: `Cache-Control: public, max-age=31536000, immutable` for hashed chunks
 

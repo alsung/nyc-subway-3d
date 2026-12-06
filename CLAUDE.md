@@ -202,7 +202,8 @@ One flat Go `package main`. Files are grouped by area, each with its
   - Before it merges, check `CLAUDE.md` against everything the phase changed.
 - Every PR body has a Testing section: automated, manual happy path, each
   degraded state, regression.
-- Before a PR merges, `/codex review` checks it against its base (see Codex).
+- Before a ticket PR or small fix merges, `/codex review` checks it against its
+  base. Before a phase PR merges, `/review` covers the whole phase (see Codex).
 - No `Co-Authored-By`, `Claude-Session` or "Generated with Claude Code" lines
   in commits or PR bodies.
 - README "Branches and releases" has the commands.
@@ -222,9 +223,10 @@ build with Playwright from `node_modules` (it has WebGL), as
 ## Codex
 
 Codex is a second reviewer and plan critic, a different model checking Claude's
-work. It is not a second builder: Claude Code writes the code and runs the
-tests, builds and browser checks. Codex reads `AGENTS.md`, which sends it here
-and adds its own rules. Everything Codex finds is a recommendation; Claude
+work. By default it doesn't build: Claude Code writes the code and runs the
+tests, builds and browser checks. The exception is a ticket handed to Codex on
+purpose (Parallel work below), which follows `AGENTS.md`'s Building rules.
+Codex reads `AGENTS.md`, which sends it here and adds its own rules. Everything Codex finds is a recommendation; Claude
 checks each finding against the code before acting on it, and the user decides.
 
 | Stage | Command | What it does |

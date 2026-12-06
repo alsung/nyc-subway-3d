@@ -2,7 +2,10 @@
 
 Instructions for Codex. `CLAUDE.md` is the project map: what the app is, where
 the code lives, the commands, the patterns and the git workflow. Read it first;
-everything in it applies to you. This file adds only how Codex is used here.
+its project facts and code conventions apply to you. This file adds how Codex
+is used here, and wins where the two differ: you never commit (where
+`CLAUDE.md` says to commit a file, list it in your handoff instead), and its
+Claude Code skills, such as `/browse`, are not yours to run.
 
 ## Your role
 
@@ -32,12 +35,16 @@ You are asked for one of three things:
   secrets.
 - Prove claims rather than infer them. Run the code path in your head with real
   values, or read the data. `public/gtfs/`, `stations.json` and
-  `line-order.json` exist only after `npm run gtfs`; say so when they are
-  missing rather than guessing their contents.
+  `line-order.json` exist only after the download script has run (`npm run
+  dev`, `npm run build` or `npm run gtfs`); say so when they are missing
+  rather than guessing their contents.
 - Things that are true here and are not bugs:
-  - A Vercel preview never finishes loading the map (Stadia serves tiles only
-    to localexpress.nyc) and shows the error screen after 20 s.
-  - CI has no GTFS data, so tests that read it use `describe.skipIf`.
+  - On a Vercel preview, Stadia refuses the map tiles (it serves only
+    localexpress.nyc), so the map doesn't load and the error screen appears
+    after 20 s. Any other startup error on a preview is still a finding.
+  - The JavaScript unit-test job in CI has no GTFS data, so tests that read
+    it use `describe.skipIf`. Other jobs (the startup probes, the weekly feed
+    check) do download it; check which job a skip is in.
   - Tests run in Node with no DOM by design; DOM wiring is checked in a browser.
   - Exactly one Fly machine runs the API, because its caches live in memory.
 - `.claude/` holds Claude Code's local state and worktrees, not repository
@@ -49,8 +56,8 @@ You are asked for one of three things:
   does, and wait for the user's approval.
 - Work only in the worktree you were given. Never commit, push or open a PR;
   the user runs every git and gh command.
-- Run `npm test`, plus whatever `CLAUDE.md` "When you change…" lists for your
-  change.
+- Run `npm test`, plus `cd api && go test ./...` for any change under `api/`,
+  plus whatever `CLAUDE.md` "When you change…" lists for your change.
 - End with the handoff the user expects: a table of the files changed and what
   changed in each; the checks you ran and their results; then a paste-ready
   `git commit` with one `-m` holding the whole message (no `$`, backticks or
