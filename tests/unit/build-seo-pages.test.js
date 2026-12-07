@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
     renderPage, renderHome, renderNotFound, notFoundAssets, buildPages, duplicates, NOT_FOUND_TITLE, NOT_FOUND_HEADING,
+    feedProblems, pageFile, panelIsOpen,
 } from '../../scripts/build-seo-pages.mjs';
+import { resolve, sep } from 'node:path';
 import { SITE, HOME } from '../../src/core/page-meta.js';
 import { linePath, parseStationPath } from '../../src/core/slugs.js';
 
@@ -191,5 +193,62 @@ describe('duplicates', () => {
         const pages = [{ title: 'A' }, { title: 'B' }, { title: 'A' }];
         expect(duplicates(pages, 'title')).toEqual(['A']);
         expect(duplicates(pages.slice(0, 2), 'title')).toEqual([]);
+    });
+});
+
+describe('feedProblems', () => {
+    const route = (color = '#0039A6', textColor = '#FFFFFF') => ({ color, textColor });
+    const ok = { routeMap: { A: route(), '6X': route(), SI: route() }, lineIds: ['A', 'SI'], complexIds: ['636', '1'] };
+
+    it('passes ids and colors shaped like MTA\'s', () => {
+        expect(feedProblems(ok)).toEqual([]);
+    });
+
+    it('names a route or line id that could leave the line folder', () => {
+        expect(feedProblems({ ...ok, routeMap: { '../x': route() }, lineIds: ['a/b'] }))
+            .toEqual(['route id "../x"', 'line id "a/b"']);
+    });
+
+    it('names a complex id that isn\'t a number', () => {
+        expect(feedProblems({ ...ok, complexIds: ['636', '../636'] })).toEqual(['complex id "../636"']);
+    });
+
+    it('names a color that would add declarations to a style attribute', () => {
+        expect(feedProblems({ ...ok, routeMap: { A: route('#0039A6;display:none'), C: route('#0039A6', 'red') } }))
+            .toEqual(['route A color "#0039A6;display:none"', 'route C textColor "red"']);
+    });
+});
+
+describe('pageFile', () => {
+    it('puts a page under the output folder', () => {
+        expect(pageFile('dist', '/station/636-jay-st-metrotech'))
+            .toBe(resolve('dist', 'station', '636-jay-st-metrotech', 'index.html'));
+    });
+
+    it('refuses a path that climbs out of it', () => {
+        expect(() => pageFile('dist', '/line/../../../etc')).toThrow('outside dist/');
+        expect(() => pageFile('dist', '/..')).toThrow('outside dist/');
+    });
+
+    it('never lands on a sibling folder that shares the prefix', () => {
+        expect(pageFile('dist', '/a').startsWith(resolve('dist') + sep)).toBe(true);
+        expect(() => pageFile('dist', '/../dist-old/x')).toThrow('outside dist/');
+    });
+});
+
+describe('panelIsOpen', () => {
+
+    it('reads the station and line panels place-card ships open', () => {
+        expect(panelIsOpen('<div id="station-popup" class="place-panel" role="region">', 'station-popup')).toBe(true);
+        expect(panelIsOpen('<div id="line-panel" class="place-panel place-panel--line" role="region">', 'line-panel')).toBe(true);
+    });
+
+    it('catches a closed line panel, whose hidden class comes after its modifier', () => {
+        expect(panelIsOpen('<div id="line-panel" class="place-panel place-panel--line hidden">', 'line-panel')).toBe(false);
+        expect(panelIsOpen('<div id="station-popup" class="place-panel hidden">', 'station-popup')).toBe(false);
+    });
+
+    it('fails a page without the panel', () => {
+        expect(panelIsOpen('<div id="ui"></div>', 'line-panel')).toBe(false);
     });
 });

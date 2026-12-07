@@ -21,7 +21,7 @@
 # downloads fresh. Pass --force to re-download regardless.
 set -euo pipefail
 
-GTFS_URL="http://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
+GTFS_URL="https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
 OUT_DIR="$(dirname "$0")/../public/gtfs"
 FILES=(stops.txt routes.txt shapes.txt trips.txt)
 
@@ -85,6 +85,12 @@ if [[ $force -eq 0 ]]; then
         exit 0
     fi
 fi
+
+# line-order.json is written last, so having it is what tells the check above
+# that the data is complete. It goes first: a refresh that fails partway then
+# downloads everything again on the next build, instead of skipping and
+# shipping new schedules with the old stop order and hours.
+rm -f "$LINE_ORDER_OUT"
 
 echo "Downloading GTFS static data..."
 curl -fsSL "$GTFS_URL" -o "$TMP_ZIP"

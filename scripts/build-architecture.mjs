@@ -33,7 +33,7 @@
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 let ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const JSON_OUT = 'docs/architecture.json';
@@ -888,4 +888,4 @@ function main() {
     console.log(`wrote ${JSON_OUT}, ${HTML_OUT} and the ${README} diagram: ${summary}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (import.meta.url === pathToFileURL(process.argv[1]).href) main();
