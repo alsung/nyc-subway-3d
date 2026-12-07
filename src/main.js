@@ -454,14 +454,21 @@ async function init() {
         }
     };
 
-    // Station data failed to load: no stations.json, no line-order.json, or the
-    // GTFS files fell back to the few stations built into the app. Pre-built
-    // pages then know more than the app does: without line-order.json the app
-    // would draw a line page's stops and hours, and every station's Next stops,
-    // as empty.
-    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData
-        || Object.keys(lineOrder).length === 0;
+    // Station data failed to load: no stations.json, or the GTFS files fell
+    // back to the few stations built into the app. Pre-built pages then know
+    // more than the app does.
+    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData;
+    // Without line-order.json the app would draw a line page's stops and hours
+    // as empty, so line pages stay pre-built then too. Station pages don't:
+    // the app's live arrivals matter more than the Next stops rows it can't
+    // fill.
+    const lineDataMissing = () => stationDataMissing() || Object.keys(lineOrder).length === 0;
     const isPlacePath = (path) => Boolean(parseStationPath(path)) || path.startsWith('/line/');
+    // Whether this station or line URL belongs to its pre-built page, which
+    // the app leaves alone.
+    const keepsPrebuilt = (path) => (parseStationPath(path)
+        ? stationDataMissing()
+        : path.startsWith('/line/') && lineDataMissing());
 
     const stationOfComplex = (complex) => ({
         id: complex.stationIds[0], name: complex.name,
@@ -479,7 +486,7 @@ async function init() {
         // Back or Forward returns to one while the app shows something else,
         // the page is loaded again, since the app can't rebuild a panel it has
         // no data for. Only Back and Forward reload, so a reload can't repeat.
-        if (stationDataMissing() && isPlacePath(path)) {
+        if (keepsPrebuilt(path)) {
             const pageShown = parseStationPath(path) ? stationShown() : !linePanel.element.classList.contains('hidden');
             if (fromHistory && (lastStation || activeLine || !pageShown)) window.location.reload();
             return;
@@ -549,7 +556,7 @@ async function init() {
             closeStation();
             if (parseStationPath(window.location.pathname)) replaceWithHome();
         }
-        if (activeLine) closeLine();
+        if (activeLine || !linePanel.element.classList.contains('hidden')) closeLine();
     });
 
     // The panels' links are real URLs, so they open in a new tab and work for
@@ -557,13 +564,13 @@ async function init() {
     // without reloading the map. A station opened from a station replaces it;
     // anything else gets a history entry of its own, so Back (or ✕ on a
     // station reached from a line) returns to where the link was.
-    // Without the station data, links load their pre-built pages like any
+    // A link to a page the app leaves pre-built (keepsPrebuilt) loads like any
     // other link, so Back is an ordinary page back.
     const followPanelLink = (e) => {
         const link = e.target.closest('a[href^="/"]');
         if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        if (stationDataMissing()) return;
         const href = link.getAttribute('href');
+        if (keepsPrebuilt(href)) return;
         const complex = complexById.get(parseStationPath(href) ?? '');
         if (complex) {
             e.preventDefault();
