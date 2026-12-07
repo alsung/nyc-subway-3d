@@ -155,19 +155,27 @@ export function trunksInArrivals(arrivals, trunks) {
  * when none is coming. Feeds the times on the station panel's Next stops rows
  * (#161), one per line and direction, from the arrivals the panel already has.
  *
- * An express pattern counts for its line, so a 6X gives the 6 row its time. A
- * train whose last stop is this station doesn't leave it, so destinations in
- * endsHere are skipped: a train short-turning here would otherwise put a time
- * on the side whose next stop it never reaches.
+ * Only a train that stops at one of the row's stops counts. The row names the
+ * local's next stop, and an express that skips it (a 6X, or a 5 running
+ * express in the Bronx) would otherwise put its time beside a station it
+ * never stops at; so would a train rerouted onto another line. A train that
+ * makes extra stops first still counts: a local A running in place of the
+ * express at 125 St does reach 59 St. An arrival with no stopsAhead, from an
+ * API older than the field, counts too.
+ *
+ * A train whose last stop is this station doesn't leave it, so destinations in
+ * endsHere are skipped too.
  */
-export function soonestMinutes(arrivals, lineIds, dir, endsHere = []) {
+export function soonestMinutes(arrivals, lineIds, dir, endsHere = [], nextStops = []) {
     const lines = new Set(lineIds ?? []);
     const ends = new Set(endsHere ?? []);
+    const next = new Set(nextStops ?? []);
     let soonest = null;
     for (const a of arrivals ?? []) {
         if (a?.direction !== dir || !Number.isFinite(a.minutes)) continue;
         if (!lines.has(expressParent(a.routeId) ?? a.routeId)) continue;
         if (ends.has(a.destination)) continue;
+        if (next.size && Array.isArray(a.stopsAhead) && !a.stopsAhead.some(id => next.has(id))) continue;
         if (soonest === null || a.minutes < soonest) soonest = a.minutes;
     }
     return soonest;

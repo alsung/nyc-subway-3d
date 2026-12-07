@@ -28,6 +28,15 @@ type Arrival struct {
 	// arrivals against this one's 99%. It is also correct through a reroute,
 	// where a static headsign would confidently name the wrong terminal.
 	Destination string `json:"destination"`
+	// StopsAhead are the parent stop IDs of every stop this train makes after
+	// this one, in order, from the same trip update. A trip update lists only
+	// the stops a train makes, so at E 180 St a 5 running express never names
+	// West Farms Sq, while a local A running in place of the express at 125 St
+	// still names 59 St-Columbus Circle a few stops on. The station panel
+	// times only the trains that stop at what its Next stops row lists. Empty
+	// at the trip's last stop. The feed's timing points (R60 in the 60 St
+	// tunnel) can appear too; they match nothing on the panel.
+	StopsAhead []string `json:"stopsAhead"`
 }
 
 // arrivalsResponse is the JSON body for GET /api/arrivals/{stationId}.
@@ -70,8 +79,9 @@ func buildArrivalIndex(feeds []*gtfs.FeedMessage, now time.Time) map[string][]Ar
 			routeID := tu.Trip.GetRouteId() // nil-safe getters
 			tripID := tu.Trip.GetTripId()
 			destination := tripDestination(tu)
+			ahead := tripStopsAhead(tu)
 
-			for _, stu := range tu.StopTimeUpdate {
+			for i, stu := range tu.StopTimeUpdate {
 				stopID := stu.GetStopId()
 				if stopID == "" {
 					continue
@@ -100,6 +110,7 @@ func buildArrivalIndex(feeds []*gtfs.FeedMessage, now time.Time) map[string][]Ar
 					Minutes:     int(math.Round(minutes)),
 					TripID:      tripID,
 					Destination: destination,
+					StopsAhead:  ahead(i),
 				}
 
 				index[stopID] = append(index[stopID], arr)
@@ -129,6 +140,26 @@ func tripDestination(tu *gtfs.TripUpdate) string {
 		}
 	}
 	return ""
+}
+
+// tripStopsAhead returns, for entry i of a trip update, the parent stop IDs of
+// the stops the train makes after it. Entries with no stop ID, and stops the
+// feed marks as skipped, are left out. Every entry's list is a tail of one
+// slice per trip, so the arrival index holds each trip's stops once.
+func tripStopsAhead(tu *gtfs.TripUpdate) func(i int) []string {
+	ids := make([]string, 0, len(tu.StopTimeUpdate))
+	// after[i] is where entry i's tail starts in ids: the number of stops the
+	// train makes up to and including entry i.
+	after := make([]int, len(tu.StopTimeUpdate))
+	for i, stu := range tu.StopTimeUpdate {
+		stopID := stu.GetStopId()
+		if stopID != "" && stu.GetScheduleRelationship() != gtfs.TripUpdate_StopTimeUpdate_SKIPPED {
+			ids = append(ids, normalizeStopId(stopID))
+		}
+		after[i] = len(ids)
+	}
+	// The cap stops an append to one tail from writing into another.
+	return func(i int) []string { return ids[after[i]:len(ids):len(ids)] }
 }
 
 // stopEventTime returns the arrival time, falling back to the departure time,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,5 +260,54 @@ func TestDestinationEmptyDoesNotDropArrivals(t *testing.T) {
 	// The only stop in this feed is the arrival stop, so it is also the terminus.
 	if got := index["127"][0].Destination; got != "127" {
 		t.Errorf("Destination = %q, want %q", got, "127")
+	}
+}
+
+// Each arrival lists the stops the train makes after this one, so the station
+// panel can tell a train that stops at its row's station from one that skips it.
+func TestArrivalsCarryStopsAhead(t *testing.T) {
+	now := time.Now()
+	feeds := []*gtfs.FeedMessage{
+		multiStopFeed([]string{"213S", "214S", "215S"}, now.Unix()+120, "5", "local"),
+		multiStopFeed([]string{"213S", "221S", "222S"}, now.Unix()+60, "5", "express"),
+	}
+	index := buildArrivalIndex(feeds, now)
+
+	ahead := map[string][]string{}
+	for _, a := range index["213S"] {
+		ahead[a.TripID] = a.StopsAhead
+	}
+	if got := strings.Join(ahead["local"], " "); got != "214 215" {
+		t.Errorf("local's stops ahead of 213S = %q, want %q", got, "214 215")
+	}
+	if got := strings.Join(ahead["express"], " "); got != "221 222" {
+		t.Errorf("express's stops ahead of 213S = %q, want %q", got, "221 222")
+	}
+	last := index["215"][0].StopsAhead
+	if last == nil || len(last) != 0 {
+		t.Errorf("last stop's StopsAhead = %#v, want an empty list", last)
+	}
+}
+
+func TestStopsAheadLeavesOutSkippedAndBlankStops(t *testing.T) {
+	feed := multiStopFeed([]string{"A41N", "", "A40N", "A38N"}, time.Now().Unix()+60, "A", "trip-a")
+	tu := feed.Entity[0].TripUpdate
+	tu.StopTimeUpdate[2].ScheduleRelationship = gtfs.TripUpdate_StopTimeUpdate_SKIPPED.Enum()
+	ahead := tripStopsAhead(tu)
+	cases := map[int]string{0: "A38", 1: "A38", 2: "A38", 3: ""}
+	for i, want := range cases {
+		if got := strings.Join(ahead(i), " "); got != want {
+			t.Errorf("stops ahead of entry %d = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestStopsAheadTailsDoNotShareWrites(t *testing.T) {
+	feed := multiStopFeed([]string{"101N", "103N", "104N"}, time.Now().Unix()+60, "1", "trip-1")
+	ahead := tripStopsAhead(feed.Entity[0].TripUpdate)
+	first, second := ahead(0), ahead(1)
+	_ = append(second, "X")
+	if got := strings.Join(first, " "); got != "103 104" {
+		t.Errorf("an append to one tail changed another: %q", got)
 	}
 }

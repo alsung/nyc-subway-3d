@@ -173,14 +173,15 @@
       "env": [],
       "metrics": [],
       "calls": [
-        "buildArrivalIndex (arrivals.go:57)",
+        "buildArrivalIndex (arrivals.go:66)",
         "cachedFeeds (feeds.go:147)",
         "feedCache (feeds.go:40)",
         "feedsMu (feeds.go:39)",
         "lastRefresh (feeds.go:41)",
-        "normalizeStopId (arrivals.go:43)",
-        "stopEventTime (arrivals.go:136)",
-        "tripDestination (arrivals.go:125)"
+        "normalizeStopId (arrivals.go:52)",
+        "stopEventTime (arrivals.go:167)",
+        "tripDestination (arrivals.go:136)",
+        "tripStopsAhead (arrivals.go:149)"
       ],
       "pingsDatabase": false,
       "libs": [],

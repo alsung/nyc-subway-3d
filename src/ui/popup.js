@@ -321,13 +321,14 @@ function renderArrivals(popup, list, routeMap, station) {
 }
 
 // Puts the next train's minutes on each Next stops row (#161): one slot per
-// row and direction, keyed by the row's lines, so Times Sq reads as a board of
+// row and direction, keyed by the row's lines and next stops, so Times Sq reads as a board of
 // every line both ways without switching tabs. No train coming leaves the slot
 // empty, and its separator with it, rather than showing a dash.
 function fillNextStopTimes(popup, arrivals, station) {
     const endsHere = [station?.id, ...(station?.stationIds ?? [])].filter(Boolean);
     for (const slot of popup.querySelectorAll('.next-stop-time')) {
-        const minutes = soonestMinutes(arrivals, slot.dataset.lines.split(' '), slot.dataset.dir, endsHere);
+        const next = (slot.dataset.next ?? '').split(' ').filter(Boolean);
+        const minutes = soonestMinutes(arrivals, slot.dataset.lines.split(' '), slot.dataset.dir, endsHere, next);
         slot.textContent = minutes === null ? '' : minutesText(minutes);
     }
 }

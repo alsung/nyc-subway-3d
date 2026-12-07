@@ -363,8 +363,10 @@ async function init() {
         setPageHead(linePageMeta(routeId, model, routeMap));
     };
 
+    // A pre-built line panel the app kept, because the data to take it over
+    // is missing, has no activeLine but still closes.
     const clearLine = () => {
-        if (!activeLine) return;
+        if (!activeLine && !lineShown()) return;
         activeLine = null;
         linePanel.hide();
         applyHighlight();
@@ -379,6 +381,9 @@ async function init() {
     };
 
     const linePanel = buildLinePanel(document.getElementById('ui'), routeMap, closeLine);
+    // The line panel is showing, whether the app opened it (activeLine) or it
+    // is a pre-built page's panel kept when the data failed to load.
+    const lineShown = () => !linePanel.element.classList.contains('hidden');
 
     // The line's alerts in effect now, refreshed with every alerts response.
     const updateLineStatus = () => {
@@ -456,7 +461,17 @@ async function init() {
     // back to the few stations built into the app. Pre-built pages then know
     // more than the app does.
     const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData;
+    // Without line-order.json the app would draw a line page's stops and hours
+    // as empty, so line pages stay pre-built then too. Station pages don't:
+    // the app's live arrivals matter more than the Next stops rows it can't
+    // fill.
+    const lineDataMissing = () => stationDataMissing() || Object.keys(lineOrder).length === 0;
     const isPlacePath = (path) => Boolean(parseStationPath(path)) || path.startsWith('/line/');
+    // Whether this station or line URL belongs to its pre-built page, which
+    // the app leaves alone.
+    const keepsPrebuilt = (path) => (parseStationPath(path)
+        ? stationDataMissing()
+        : path.startsWith('/line/') && lineDataMissing());
 
     const stationOfComplex = (complex) => ({
         id: complex.stationIds[0], name: complex.name,
@@ -470,13 +485,15 @@ async function init() {
 
         // Without the station data, station and line URLs belong to their
         // pre-built pages, which know more than the app does: the app never
-        // takes one over. On first load the pre-built panel simply stays. When
+        // takes one over. On first load the pre-built panel simply stays, over a
+        // Status or Lines sheet in the hash, as a station the app opens does. When
         // Back or Forward returns to one while the app shows something else,
         // the page is loaded again, since the app can't rebuild a panel it has
         // no data for. Only Back and Forward reload, so a reload can't repeat.
-        if (stationDataMissing() && isPlacePath(path)) {
-            const pageShown = parseStationPath(path) ? stationShown() : !linePanel.element.classList.contains('hidden');
+        if (keepsPrebuilt(path)) {
+            const pageShown = parseStationPath(path) ? stationShown() : lineShown();
             if (fromHistory && (lastStation || activeLine || !pageShown)) window.location.reload();
+            if (!fromHistory && pageShown) closeHashSheet();
             return;
         }
 
@@ -544,7 +561,7 @@ async function init() {
             closeStation();
             if (parseStationPath(window.location.pathname)) replaceWithHome();
         }
-        if (activeLine) closeLine();
+        if (activeLine || lineShown()) closeLine();
     });
 
     // The panels' links are real URLs, so they open in a new tab and work for
@@ -552,13 +569,13 @@ async function init() {
     // without reloading the map. A station opened from a station replaces it;
     // anything else gets a history entry of its own, so Back (or ✕ on a
     // station reached from a line) returns to where the link was.
-    // Without the station data, links load their pre-built pages like any
+    // A link to a page the app leaves pre-built (keepsPrebuilt) loads like any
     // other link, so Back is an ordinary page back.
     const followPanelLink = (e) => {
         const link = e.target.closest('a[href^="/"]');
         if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        if (stationDataMissing()) return;
         const href = link.getAttribute('href');
+        if (keepsPrebuilt(href)) return;
         const complex = complexById.get(parseStationPath(href) ?? '');
         if (complex) {
             e.preventDefault();
@@ -685,7 +702,7 @@ async function init() {
     document.getElementById('btn-trip').addEventListener('click', () => {
         searchHome?.close();
         if (tripOpen() && stationShown()) dismissPopup({ toTrip: true });
-        if (tripOpen() && activeLine) closeLine();
+        if (tripOpen() && (activeLine || lineShown())) closeLine();
         syncTripBack();
     });
 
