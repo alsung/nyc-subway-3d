@@ -56,7 +56,10 @@ setup.
 - `main.js` is the bootstrap and the only place panels meet. `init()` creates
   the map, loads GTFS and the data files in parallel, builds every panel and
   wires them together. It owns URL routing (`syncFromUrl`, `pushState`,
-  `popstate`) and which panel covers which.
+  `popstate`) and which panel covers which. When the station or line data
+  fails to load, `keepsPrebuilt` leaves a pre-built page's panel in place
+  instead of taking it over, and Back or Forward into one reloads it (#176,
+  #181).
 - `core/` is pure logic with no DOM and no MapLibre, and holds almost every
   test target: GTFS parsing, URLs (`slugs.js`), arrivals, alert text, train
   motion, car position, line order, trip paths, page metadata. `place-card.js`
@@ -80,7 +83,10 @@ setup.
 
 `scripts/download-gtfs.sh` writes `public/gtfs/*.txt`, `stations.json`,
 `entrances.json` and `line-order.json`. It runs before `dev` and `build`, skips
-when the files exist, and git ignores them all. Committed data:
+when the files exist, and git ignores them all. It writes `line-order.json`
+last, so that file marks a complete run: once a refresh has downloaded the new
+zip, it deletes `line-order.json` first, and a refresh that fails partway
+downloads everything again on the next run (#180). Committed data:
 `platforms.json` (OpenStreetMap), `car-positions.json`, icons, manifest,
 `robots.txt`.
 
@@ -101,6 +107,10 @@ an `X-Robots-Tag: noindex` header on `/gtfs/` and on every `.json` file.
 - `check-metrics.mjs` holds the API's alert rules (CI runs it every 30 min).
 - `measure-startup.mjs` is the Playwright startup probe.
 - `build-*-fixture.mjs` regenerate `tests/fixtures/`.
+- A script that tests import runs its main code only behind
+  `if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)`,
+  so an import doesn't run it and a folder path with a space still works
+  (#180).
 
 ### API: `api/`
 
