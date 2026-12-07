@@ -183,8 +183,10 @@ export function stationModel(complex, { meta, lineOrder, entrances = null, compl
             const { north, south } = directionNames(meta?.get(id), entry.reversed?.includes(id), prev, next);
             rows.push({
                 routeIds: [routeId],
-                north: { label: north, stops: prev.map(linkFor) },
-                south: { label: south, stops: next.map(linkFor) },
+                // next: the stops' platform ids, which the live time matches
+                // against each train's next stop (#161).
+                north: { label: north, stops: prev.map(linkFor), next: prev },
+                south: { label: south, stops: next.map(linkFor), next },
                 tag: hoursTag(entry, id),
             });
             break;
@@ -270,7 +272,8 @@ export function stationFactsHtml(model, routeMap) {
         .join(' or ');
     const side = (dir, lines, platform) => (dir.stops.length
         ? `<span class="next-stop-dir"><span class="next-stop-label">${escapeHtml(dir.label)}</span> ${stops(dir.stops)}`
-            + ` <span class="next-stop-time" data-lines="${escapeHtml(lines)}" data-dir="${platform}"></span></span>`
+            + ` <span class="next-stop-time" data-lines="${escapeHtml(lines)}" data-dir="${platform}"`
+            + ` data-next="${escapeHtml(dir.next.join(' '))}"></span></span>`
         : '');
     const items = model.rows.map(row => `<li class="next-stop">`
         + `<span class="next-stop-lines">${row.routeIds.map(id => bulletHtml(id, routeMap, { link: true })).join('')}</span>`
@@ -499,10 +502,17 @@ export function inTrunkOrder(routeIds) {
 function mergeRows(rows) {
     const byKey = new Map();
     for (const row of rows) {
-        const key = JSON.stringify([row.north, row.south, row.tag]);
+        // Rows that read the same share one, though their next stops can be
+        // different platforms of one complex: at 125 St the A runs to 145 St's
+        // A12 and the D to its D13. The merged row times trains to either.
+        const key = JSON.stringify([row.north.label, row.north.stops, row.south.label, row.south.stops, row.tag]);
         const seen = byKey.get(key);
-        if (seen) seen.routeIds.push(...row.routeIds);
-        else byKey.set(key, row);
+        if (!seen) {
+            byKey.set(key, row);
+            continue;
+        }
+        seen.routeIds.push(...row.routeIds);
+        for (const side of ['north', 'south']) seen[side].next = [...new Set([...seen[side].next, ...row[side].next])];
     }
     return [...byKey.values()];
 }

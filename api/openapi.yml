@@ -44,14 +44,23 @@ components:
       properties:
         routeId:
           type: string
+        direction:
+          type: string
+          enum: [N, S, '']
+          description: The platform's direction suffix, or empty when the stop has none.
+        minutes:
+          type: integer
+          description: Whole minutes from now; slightly negative for a train at the platform.
         tripId:
           type: string
-        direction:
-          type: integer
-        minutes:
-          type: number
-        arrival:
+        destination:
           type: string
+          description: Parent stop ID of the trip's last stop; empty when the feed gives none.
+        stopsAhead:
+          type: array
+          items:
+            type: string
+          description: Parent stop IDs of every stop this train makes after this one, in order; empty at the trip's last stop.
 
     Vehicle:
       type: object

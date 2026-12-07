@@ -173,7 +173,7 @@ describe('stationModel', () => {
 
     it('labels each side with MTA\'s direction names and links the neighbors', () => {
         const [ae] = model().rows;
-        expect(ae.north).toEqual({ label: 'Manhattan', stops: [{ name: 'High St', path: '/station/940-high-st' }] });
+        expect(ae.north).toEqual({ label: 'Manhattan', stops: [{ name: 'High St', path: '/station/940-high-st' }], next: ['A40'] });
         expect(ae.south.label).toBe('Outbound');
         expect(ae.south.stops[0].name).toBe('Hoyt-Schermerhorn Sts');
         expect(ae.tag).toBeNull();
@@ -200,12 +200,29 @@ describe('stationModel', () => {
         expect(r.south.label).toBe('Southbound');
     });
 
-    it('gives each side an empty time slot for its lines and platform direction', () => {
+    it('gives each side an empty time slot for its lines, platform direction and next stops', () => {
         const html = stationFactsHtml(model(), routeMap);
-        expect(html).toContain('<a href="/station/940-high-st">High St</a> <span class="next-stop-time" data-lines="A E" data-dir="N"></span>');
-        expect(html).toContain('<span class="next-stop-time" data-lines="A E" data-dir="S"></span>');
+        expect(html).toContain('<a href="/station/940-high-st">High St</a> <span class="next-stop-time" data-lines="A E" data-dir="N" data-next="A40"></span>');
+        expect(html).toContain('<span class="next-stop-time" data-lines="A E" data-dir="S" data-next="A42"></span>');
         expect(html).toContain('data-lines="C" data-dir="N"');
         expect(html.match(/class="next-stop-time"/g)).toHaveLength(8);
+    });
+
+    it('shares a row between lines whose next stops are platforms of one complex, timing both', () => {
+        // Made-up 125 St: the A runs to A12 and the D to D13, both 145 St.
+        const at125 = { complexId: '153', name: '125 St', stationIds: ['A15'] };
+        const m = stationModel(at125, {
+            meta, complexOf: (id) => (['A12', 'D13'].includes(id) ? { complexId: '151', name: '145 St' } : undefined),
+            nameOf: () => '145 St',
+            lineOrder: {
+                A: { sections: [['A12', 'A15']], hours: ALL_NIGHT },
+                D: { sections: [['D13', 'A15']], hours: ALL_NIGHT },
+            },
+        });
+        expect(m.rows).toHaveLength(1);
+        expect(m.rows[0].routeIds).toEqual(['A', 'D']);
+        expect(m.rows[0].north.next).toEqual(['A12', 'D13']);
+        expect(stationFactsHtml(m, routeMap)).toContain('data-lines="A D" data-dir="N" data-next="A12 D13"');
     });
 
     it('leaves out the slot on a side with no next stop', () => {
@@ -222,7 +239,7 @@ describe('stationModel', () => {
             lineOrder: { M: { sections: [['A40', 'A41', 'A42']], reversed: ['A41'], hours: ALL_NIGHT } },
         });
         const [row] = m.rows;
-        expect(row.north).toEqual({ label: 'Outbound', stops: [{ name: 'High St', path: '/station/940-high-st' }] });
+        expect(row.north).toEqual({ label: 'Outbound', stops: [{ name: 'High St', path: '/station/940-high-st' }], next: ['A40'] });
         expect(row.south.label).toBe('Manhattan');
         expect(row.south.stops.map(s => s.name)).toEqual(['Hoyt-Schermerhorn Sts']);
     });
@@ -236,7 +253,7 @@ describe('stationModel', () => {
             meta: hy, complexOf: () => ({ complexId: '611', name: 'Times Sq-42 St' }),
             lineOrder: { 7: { sections: [['725', '726']], hours: ALL_NIGHT } },
         });
-        expect(m.rows[0].north).toEqual({ label: 'Queens', stops: [{ name: 'Times Sq-42 St', path: '/station/611-times-sq-42-st' }] });
+        expect(m.rows[0].north).toEqual({ label: 'Queens', stops: [{ name: 'Times Sq-42 St', path: '/station/611-times-sq-42-st' }], next: ['725'] });
         expect(m.rows[0].south.stops).toEqual([]);
     });
 

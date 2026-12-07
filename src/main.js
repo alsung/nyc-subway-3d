@@ -363,8 +363,10 @@ async function init() {
         setPageHead(linePageMeta(routeId, model, routeMap));
     };
 
+    // A pre-built line panel the app kept, because the data to take it over
+    // is missing, has no activeLine but still closes.
     const clearLine = () => {
-        if (!activeLine) return;
+        if (!activeLine && linePanel.element.classList.contains('hidden')) return;
         activeLine = null;
         linePanel.hide();
         applyHighlight();
@@ -452,10 +454,13 @@ async function init() {
         }
     };
 
-    // Station data failed to load: no stations.json, or the GTFS files fell
-    // back to the few stations built into the app. Pre-built pages then know
-    // more than the app does.
-    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData;
+    // Station data failed to load: no stations.json, no line-order.json, or the
+    // GTFS files fell back to the few stations built into the app. Pre-built
+    // pages then know more than the app does: without line-order.json the app
+    // would draw a line page's stops and hours, and every station's Next stops,
+    // as empty.
+    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData
+        || Object.keys(lineOrder).length === 0;
     const isPlacePath = (path) => Boolean(parseStationPath(path)) || path.startsWith('/line/');
 
     const stationOfComplex = (complex) => ({

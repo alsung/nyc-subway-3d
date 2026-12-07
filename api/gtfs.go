@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const defaultGTFSStaticURL = "http://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
+const defaultGTFSStaticURL = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
 
 // servedGTFSFiles are handed to clients verbatim and stay resident.
 var servedGTFSFiles = map[string]bool{
