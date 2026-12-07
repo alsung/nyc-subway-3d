@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-    parseEntrances, indexByComplex, normalizeType, entranceLabel, ENTRANCE_TYPES,
+    parseEntrances, indexByComplex, normalizeType, entranceLabel, ENTRANCE_TYPES, entranceCount,
 } from '../../src/core/entrances.js';
 
 const row = (over = {}) => ({ c: '611', y: 40.7549, x: -73.9840, t: 'Stair', i: 1, o: 1, ...over });
@@ -85,6 +85,17 @@ describe('indexByComplex', () => {
 
     it('survives missing input', () => {
         expect(indexByComplex(null).size).toBe(0);
+    });
+});
+
+describe('entranceCount', () => {
+    it('counts only the entrances you can get in by', () => {
+        const list = [{ entry: true }, { entry: true }, { entry: false }];
+        expect(entranceCount(list)).toBe(2);
+    });
+
+    it('is null for a complex with no entrance data', () => {
+        expect(entranceCount(undefined)).toBeNull();
     });
 });
 

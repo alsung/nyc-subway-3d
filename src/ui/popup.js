@@ -1,10 +1,11 @@
-import { isArrivalsStale, formatAge, splitByDirection, trunksInArrivals } from '../core/arrivals.js';
+import { isArrivalsStale, formatAge, splitByDirection, trunksInArrivals, soonestMinutes, minutesText } from '../core/arrivals.js';
 import { directionLabel, stopIdForTrunk, routeLabelsFor } from '../core/station-meta.js';
 import { trunksFor, bulletRoutes } from '../core/trunks.js';
 import { dedupeBulletRoutes } from '../core/alert-status.js';
 import { alertsForStation } from '../core/station-alerts.js';
 import { parseAlertText } from '../core/alert-text.js';
 import { routeBullet } from './route-bullet.js';
+import { stationPanelElementHtml, stationHeadingHtml, stationFactsHtml } from '../core/place-card.js';
 
 // How many alerts to show before the popup turns into a wall of text. The
 // panel is the place to read all of them; here we are answering "is something
@@ -25,21 +26,30 @@ const VISIBLE_ROWS = 6;
 // platform entirely.
 let selection = { stationId: null, trunkKey: null, dir: null };
 
+// The panel's structure comes from core/place-card.js, the same code the
+// pre-built pages use (#154), so a page's panel and the app's are one panel.
+// The shell is built once; setStationPanel fills in the station's own facts and
+// the functions below fill the live slots.
+//
+// A pre-built station page (#155) already has the panel, open and filled in, so
+// the app takes that one over rather than adding a second. Opening the station
+// from the URL then writes the same facts back into it.
 export function buildPopup(container) {
-    const popup = document.createElement('div');
-    popup.id = 'station-popup';
-    popup.classList.add('hidden');
-    popup.innerHTML = `
-        <button class="popup-close">×</button>
-        <div class="popup-name"></div>
-        <div class="popup-trunks"></div>
-        <div class="popup-alerts hidden"></div>
-        <div class="popup-tabs" role="tablist"></div>
-        <div class="popup-arrivals"></div>
-        <div class="popup-note hidden"></div>
-    `;
-    container.appendChild(popup);
-    return popup;
+    const prebuilt = container.querySelector('#station-popup');
+    if (prebuilt) return prebuilt;
+    container.insertAdjacentHTML('beforeend', stationPanelElementHtml(null, null, { hidden: true }));
+    return container.lastElementChild;
+}
+
+/**
+ * Shows a station's name, borough, entrances and next stops, from a
+ * stationModel(). Called once per station, before the arrivals load; the
+ * 30-second refresh leaves it alone, so the panel doesn't jump while you read.
+ */
+export function setStationPanel(popup, model, routeMap) {
+    popup.querySelector('.place-heading').innerHTML = stationHeadingHtml(model);
+    popup.querySelector('.place-facts').innerHTML = stationFactsHtml(model, routeMap);
+    popup.querySelector('.place-body').scrollTop = 0;
 }
 
 // Fills the disruption band above the arrival columns, and returns how many
@@ -50,11 +60,17 @@ export function buildPopup(container) {
 // the alerts that explain an empty station are station-scoped and name it
 // directly, so they reach here without needing to know which routes serve it.
 function renderAlerts(popup, station, routeMap, alerts, routeIds) {
-    const band = popup.querySelector('.popup-alerts');
-    band.innerHTML = '';
-
     const ids = station.stationIds ?? [station.id];
-    const matched = alertsForStation(alerts, ids, routeIds);
+    return fillAlertBand(popup.querySelector('.popup-alerts'), alertsForStation(alerts, ids, routeIds), routeMap);
+}
+
+/**
+ * Shows up to POPUP_ALERT_LIMIT alerts in a band, with a "+N more" line, and
+ * returns how many there were. Hidden when there are none. Shared by the
+ * station panel and the line panel (#154), which show alerts the same way.
+ */
+export function fillAlertBand(band, matched, routeMap) {
+    band.innerHTML = '';
 
     if (matched.length === 0) {
         band.classList.add('hidden');
@@ -110,13 +126,14 @@ function renderAlerts(popup, station, routeMap, alerts, routeIds) {
  * failed, partial data, and delayed data. onRetry is invoked by the retry
  * button shown in the error state.
  */
-export function showPopup(popup, station, routeMap, result, onLineSelect, onRetry, alerts, stationMeta) {
-    popup.querySelector('.popup-name').textContent = station.name;
-
+export function showPopup(popup, station, routeMap, result, onLineSelect, onRetry, alerts, stationMeta, isReversed = () => false) {
     const { status = 'error', arrivals = [], updatedAt = null, failedCount = 0 } = result ?? {};
 
     const seenRoutes = [...new Set(arrivals.map(a => a.routeId))];
     const alertCount = renderAlerts(popup, station, routeMap, alerts, seenRoutes);
+    // Before the early returns: an error or an empty station has no arrivals,
+    // which clears the times rather than leaving the last refresh's behind.
+    fillNextStopTimes(popup, arrivals, station);
 
     if (status === 'error') {
         renderTrunks(popup, [], null, () => {});
@@ -179,21 +196,23 @@ export function showPopup(popup, station, routeMap, result, onLineSelect, onRetr
         selection.trunkKey = activeTrunk?.key ?? null;
         selection.dir = activeDir;
 
+        const stopId = stopIdForTrunk(stationMeta, stationIds, routeLabelsFor(routeIds, routeMap));
+        const reversed = isReversed(routeIds, stopId);
         const tabs = dirs.map(d => ({
             dir: d,
-            label: directionLabel(
-                stationMeta,
-                stopIdForTrunk(stationMeta, stationIds, routeLabelsFor(routeIds, routeMap)),
-                d,
-                split[d][0]?.destination,
-            ),
+            label: directionLabel(stationMeta, stopId, d, split[d][0]?.destination, { reversed }),
         }));
 
         renderTabs(popup, tabs, activeDir, (d) => { activeDir = d; renderForTrunk(); });
         renderArrivals(popup, activeDir ? split[activeDir] : [], routeMap, station);
 
-        // Keeps the 3D line highlight in step with what the popup is showing.
-        onLineSelect?.(routeIds?.[0] ?? seenRoutes[0]);
+        // Keeps the map's line highlight in step with what the popup is showing:
+        // the selected trunk's lines that have trains arriving here. Taking the
+        // trunk's first route instead lit the B at Jay St, where only the F of
+        // the B/D/F/M stops, and with stations dimmed off the highlighted line
+        // (#160) it dimmed the very station being shown.
+        const arriving = (routeIds ?? []).filter(id => seenRoutes.includes(id));
+        onLineSelect?.(arriving.length ? arriving : seenRoutes.slice(0, 1));
     }
 
     function selectTrunk(t) {
@@ -283,7 +302,7 @@ function renderArrivals(popup, list, routeMap, station) {
 
             const time = document.createElement('span');
             time.className = 'arrival-time';
-            time.textContent = a.minutes <= 0 ? 'Now' : `${a.minutes} min`;
+            time.textContent = minutesText(a.minutes);
             row.appendChild(time);
 
             box.appendChild(row);
@@ -299,6 +318,19 @@ function renderArrivals(popup, list, routeMap, station) {
     };
 
     render(VISIBLE_ROWS);
+}
+
+// Puts the next train's minutes on each Next stops row (#161): one slot per
+// row and direction, keyed by the row's lines and next stops, so Times Sq reads as a board of
+// every line both ways without switching tabs. No train coming leaves the slot
+// empty, and its separator with it, rather than showing a dash.
+function fillNextStopTimes(popup, arrivals, station) {
+    const endsHere = [station?.id, ...(station?.stationIds ?? [])].filter(Boolean);
+    for (const slot of popup.querySelectorAll('.next-stop-time')) {
+        const next = (slot.dataset.next ?? '').split(' ').filter(Boolean);
+        const minutes = soonestMinutes(arrivals, slot.dataset.lines.split(' '), slot.dataset.dir, endsHere, next);
+        slot.textContent = minutes === null ? '' : minutesText(minutes);
+    }
 }
 
 // Station names are not carried on the arrival itself — only the destination's
@@ -332,8 +364,8 @@ function renderMessage(popup, text) {
 // Opens the popup immediately in a loading state — station name shown, arrival
 // columns showing a placeholder — while arrivals are fetched (Phase 5 lazy
 // per-station fetch). showPopup replaces this with real data when it resolves.
+// The name comes from setStationPanel, which main.js calls first.
 export function showPopupLoading(popup, station, routeMap, alerts) {
-    popup.querySelector('.popup-name').textContent = station.name;
     // Trunks and tabs are not known until arrivals land — which routes are
     // running is what decides them — so the chrome stays hidden rather than
     // rendering placeholder controls that would shift when the data arrives.

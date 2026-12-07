@@ -147,54 +147,10 @@ button:active,
     left: 20px;
     width: 280px;
     pointer-events: auto;
-    /* Above the line chip, which sits where the results list drops down. The
-       list is what the rider is acting on while it is open; the chip is
-       standing state and can wait underneath it. */
-    z-index: 2;
-}
-
-/* Shown while a /line URL has a line highlighted. Under the search field,
-   where the eye already is, and dismissed by clicking anywhere on it. Drawn
-   beneath the search results (see #search-bar). */
-#line-chip {
-    position: absolute;
-    top: 66px;
-    left: 20px;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 36px;
-    padding: 4px 12px 4px 6px;
-    background: rgba(10, 10, 26, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 18px;
-    color: #fff;
-    font-size: 14px;
-    backdrop-filter: blur(8px);
-    max-width: calc(100% - 40px);
-    pointer-events: auto;
-    cursor: pointer;
-}
-
-.line-chip-label {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-#line-chip.hidden {
-    display: none;
-}
-
-#line-chip:hover {
-    border-color: rgba(255, 255, 255, 0.4);
-}
-
-.line-chip-close {
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 16px;
-    line-height: 1;
+    /* Above the side panels and sheets (z-index 30 and 31): the station and
+       line panel sits right where the results list drops down, and the list is
+       what the rider is acting on while it is open. Below the modals (50). */
+    z-index: 35;
 }
 
 .search-input {
@@ -696,43 +652,402 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
 
 /* ── Station popup ───────────────────────────────────────────────────────── */
 
-#station-popup {
+/* ── Place panel (#154) ─────────────────────────────────────────────────────
+   One panel for whatever is being looked at, a station now and a line next.
+   On desktop it takes the trip planner's place on the left, at its width, so
+   there is room for the facts the pre-built pages carry; it sits above the
+   planner when both are open. On a phone it is a bottom sheet (below).
+
+   One translucent layer, a little heavier than the floating buttons, with a
+   real shadow: content inside uses faint fills rather than more blur, since
+   translucency stacked on translucency turns to mud. The header stays put and
+   the body scrolls under a soft edge instead of a divider. */
+.place-panel {
     position: absolute;
-    bottom: 80px;
+    top: 68px;
     left: 20px;
-    width: 300px;
-    background: rgba(10, 10, 26, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 10px;
-    padding: 14px 16px;
+    width: min(380px, calc(100vw - 40px));
+    max-height: calc(100vh - 88px);
+    display: flex;
+    flex-direction: column;
+    background: rgba(14, 16, 24, 0.78);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    color: #fff;
     pointer-events: auto;
-    backdrop-filter: blur(8px);
-    z-index: 10;
+    overflow: hidden;
+    z-index: 31;
+    /* Appears from the edge it is attached to, and leaves the same way. A
+       transition rather than keyframes, so closing it halfway reverses from
+       where it is. */
+    transform-origin: left center;
+    transition: opacity var(--dur-panel) var(--ease-out),
+                transform var(--dur-panel) var(--ease-out),
+                visibility var(--dur-panel);
 }
 
-.popup-close {
-    position: absolute;
-    top: 8px;
-    right: 10px;
+.place-panel.hidden {
+    display: flex;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(-12px) scale(0.98);
+    pointer-events: none;
+}
+
+.place-head {
+    position: relative;
+    flex: none;
+    padding: 16px 56px 8px 18px;
+}
+
+.place-back {
+    display: inline-flex;
+    align-items: center;
+    margin: -4px 0 6px -6px;
+    padding: 4px 6px;
     background: none;
     border: none;
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 18px;
-    line-height: 1;
-    padding: 2px 4px;
+    border-radius: 6px;
+    color: #7fb2ff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
 }
 
-.popup-close:hover {
-    color: #fff;
+.place-back:active { opacity: 0.55; }
+
+/* Tracking is set per size: tight on the title, neutral on body text. */
+.place-title {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.022em;
+    overflow-wrap: anywhere;
 }
 
-.popup-name {
-    color: #fff;
-    font-size: 15px;
+.place-sub {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.35;
+    letter-spacing: -0.003em;
+    color: rgba(235, 235, 245, 0.6);
+}
+
+/* A 28px circle inside a 40px hit area: the drawn button stays small while
+   the target is generous. */
+.place-panel .popup-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+    border: none;
+    color: rgba(235, 235, 245, 0.75);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.place-panel .popup-close::before {
+    content: '';
+    position: absolute;
+    inset: 6px;
+    z-index: -1;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.place-panel .popup-close:hover { color: #fff; }
+.place-panel .popup-close:active::before { background: rgba(255, 255, 255, 0.22); }
+
+/* The fades sit over the body's own padding, so nothing is faded at rest and
+   content passing under the header softens instead of hitting a line. */
+.place-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 18px 22px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
+}
+
+.place-section { margin-top: 20px; }
+
+.place-section-title {
+    margin: 0 0 8px;
+    font-size: 12px;
     font-weight: 600;
-    margin-right: 20px;
-    margin-bottom: 10px;
+    letter-spacing: 0.02em;
+    color: rgba(235, 235, 245, 0.55);
+}
+
+.next-stops {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.next-stop {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 10px;
+    align-items: start;
+    font-size: 14px;
+    line-height: 1.4;
+    letter-spacing: -0.006em;
+}
+
+.next-stop-lines {
+    display: flex;
+    gap: 3px;
+    min-width: 20px;
+    padding-top: 1px;
+}
+
+.next-stop-lines a { text-decoration: none; }
+
+.next-stop-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.next-stop-label { color: rgba(235, 235, 245, 0.55); }
+
+.next-stop-text a {
+    color: #fff;
+    text-decoration: none;
+}
+
+.next-stop-text a:hover { text-decoration: underline; }
+
+/* Pressed links answer on the press, not the release. */
+.next-stop a:active { opacity: 0.55; }
+
+/* The next train's minutes on each side (#161), filled by popup.js. The dot
+   comes with the time, so an empty slot leaves nothing behind; the empty alt
+   text keeps screen readers from announcing it. */
+.next-stop-time {
+    color: rgba(235, 235, 245, 0.55);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.next-stop-time:not(:empty)::before {
+    content: '\B7\00A0';
+    content: '\B7\00A0' / '';
+}
+
+/* Hours in words, with color as a second signal rather than the only one. */
+.hours-tag {
+    justify-self: start;
+    margin-top: 3px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+}
+
+.hours-tag--ok {
+    background: rgba(52, 199, 89, 0.16);
+    color: #5fe08a;
+}
+
+.hours-tag--limited {
+    background: rgba(255, 159, 10, 0.16);
+    color: #ffb340;
+}
+
+/* ── Line panel (#154) ── */
+
+.place-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* The heading's bullet, at the title's size. */
+.place-title-row .alert-bullet {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+}
+
+.line-hours {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 10px;
+}
+
+.line-hours .hours-tag { margin-top: 0; }
+
+.line-hours-detail {
+    font-size: 13px;
+    line-height: 1.4;
+    color: rgba(235, 235, 245, 0.7);
+}
+
+.line-desc {
+    margin: 12px 0 0;
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.006em;
+    color: rgba(235, 235, 245, 0.82);
+}
+
+/* Set only by line-panel.js, once it has measured the text as long, so a page
+   without JavaScript shows all of it. */
+.line-desc.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines, 3);
+    overflow: hidden;
+}
+
+.line-more {
+    margin: 2px 0 0 -6px;
+    padding: 4px 6px;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: #7fb2ff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.line-more:active { opacity: 0.55; }
+
+.line-status { margin-top: 14px; }
+
+.line-status:empty { display: none; }
+
+.line-good {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: 13.5px;
+}
+
+.line-good::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #34c759;
+    box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.18);
+}
+
+.line-branch {
+    margin: 16px 0 4px 26px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.003em;
+    color: rgba(235, 235, 245, 0.62);
+}
+
+.line-branch:first-of-type { margin-top: 0; }
+
+/* Stops on a rail in the line's color, each a link to its station. */
+.line-stops {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* A busy stop's transfers wrap under its name rather than squeezing it, so the
+   dot and the rail's ends sit on the name's first line, 17px down. */
+.line-stop {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 34px;
+    padding-left: 26px;
+    font-size: 14.5px;
+    letter-spacing: -0.008em;
+}
+
+.line-stop::before {
+    content: '';
+    position: absolute;
+    left: 8px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: var(--line, #808183);
+}
+
+.line-stop:first-child::before { top: 17px; }
+.line-stop:last-child::before { bottom: auto; height: 17px; }
+.line-stop:only-child::before { display: none; }
+
+.line-stop::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 17px;
+    width: 8px;
+    height: 8px;
+    border: 2.5px solid var(--line, #808183);
+    border-radius: 50%;
+    background: #fff;
+    transform: translateY(-50%);
+}
+
+.line-stop a,
+.line-stop > span:first-child {
+    flex: 1 1 150px;
+    min-width: 0;
+    padding: 7px 0;
+    color: #fff;
+    text-decoration: none;
+}
+
+.line-stop a:hover { text-decoration: underline; }
+.line-stop a:active { opacity: 0.55; }
+
+.line-stop-note {
+    flex: none;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #ffb340;
+}
+
+.line-stop-transfers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-left: auto;
+    padding: 2px 0;
+}
+
+.line-stop-transfers .alert-bullet {
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
 }
 
 .popup-badges {
@@ -1199,6 +1514,15 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
         min-height: 44px;
     }
 
+    .place-panel .popup-close {
+        top: 4px;
+        right: 4px;
+        width: 44px;
+        height: 44px;
+    }
+
+    .place-panel .popup-close::before { inset: 8px; }
+
     /* Absolutely positioned, so growing it costs no layout. Anchored to the
        corner it already occupied; the glyph centres within the larger box. */
     .popup-close {
@@ -1257,15 +1581,6 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
         width: auto;
     }
 
-    /* The search field's row is full width here, and the row below it holds
-       the Live indicator on the left and the controls on the right, so the
-       chip takes a row of its own beneath both. */
-    #line-chip {
-        top: 122px;
-        left: 16px;
-        max-width: calc(100% - 32px);
-    }
-
     #view-controls {
         top: 74px;
         right: 16px;
@@ -1276,7 +1591,7 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
        anchored to the bottom edge, capped so the map stays partly visible. */
     #alerts-panel,
     #lines-panel,
-    #station-popup {
+    .place-panel {
         top: auto;
         bottom: 0;
         left: 0;
@@ -1288,19 +1603,25 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
         border-bottom: 0;
     }
 
-    #station-popup { overflow-y: auto; }
-
     /* A sheet rises from the edge it is attached to rather than scaling from a
        corner it no longer touches. */
     #alerts-panel,
-    #lines-panel {
+    #lines-panel,
+    .place-panel {
         transform-origin: bottom center;
     }
 
     #alerts-panel.hidden,
-    #lines-panel.hidden {
+    #lines-panel.hidden,
+    .place-panel.hidden {
         transform: translateY(12px);
     }
+
+    .place-title { font-size: 20px; }
+
+    /* A line is about where it goes, so its sheet leaves more of the map in
+       view than a station's; the stop list scrolls inside. */
+    .place-panel--line { max-height: 55vh; }
 
     /* Would otherwise sit under the popup sheet. */
     #staleness {
@@ -1330,7 +1651,8 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
     #view-controls button,
     #alerts-panel,
     #lines-panel,
-    #station-popup {
+    .place-panel {
+        -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
 
@@ -1339,9 +1661,12 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
         background: #0a0a1a;
     }
 
-    .search-results,
-    #station-popup {
+    .search-results {
         background: #0a0a1a;
+    }
+
+    .place-panel {
+        background: #0e1018;
     }
 
     #alerts-panel,
@@ -1371,7 +1696,7 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
     #view-controls button,
     #alerts-panel,
     #lines-panel,
-    #station-popup,
+    .place-panel,
     .lines-action,
     .popup-retry {
         border-color: rgba(255, 255, 255, 0.7);
@@ -1396,8 +1721,20 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
     .alerts-message,
     .alerts-foot,
     .popup-tab,
-    #staleness-label {
+    #staleness-label,
+    .place-sub,
+    .place-section-title,
+    .next-stop-label,
+    .next-stop-time,
+    .line-hours-detail,
+    .line-desc,
+    .line-branch {
         color: #fff;
+    }
+
+    /* Solid rather than translucent, so the map can't show through text. */
+    .place-panel {
+        background: #0e1018;
     }
 }
 
@@ -1907,7 +2244,9 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
     text-align: center;
 }
 
-.auth-page-card h2 {
+/* Not the 404 page's Lines title, which keeps the panel's small one. */
+.auth-page-card h2:not(.place-section-title),
+.not-found-page h1 {
     margin: 0 0 12px;
     font-size: 20px;
     font-weight: 600;
@@ -1944,6 +2283,30 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
 
 .auth-page-error {
     margin-bottom: 12px;
+}
+
+/* ── 404 page (#119) ─────────────────────────────────────────────────────────
+   The verify page's card, with the home panel's Lines section under the link
+   back to the map. That can make it taller than a short phone screen, so the page
+   scrolls, and the card centers with auto margins rather than align-items:
+   centered that way, a card taller than the screen would lose its top. */
+
+.not-found-page {
+    overflow-y: auto;
+    padding: 16px 0;
+}
+
+.not-found-page .auth-page-card {
+    margin: auto;
+}
+
+.not-found-page .home-lines {
+    justify-content: center;
+}
+
+/* A name that wraps ("Rockaway Park") stays beside its bullet. */
+.not-found-page .home-named a {
+    text-align: left;
 }
 
 /* ── Utility ─────────────────────────────────────────────────────────────── */
@@ -2374,4 +2737,177 @@ button.alert-row-head:hover { background: rgba(255, 255, 255, 0.05); }
     color: rgba(255, 255, 255, 0.55);
     white-space: nowrap;
     flex: 0 0 auto;
+}
+
+/* ── Search home (#155) ─────────────────────────────────────────────────────
+   The home panel drops down from the search box: the site's heading, what it
+   does, and every line. It is a place panel in material and type, but it hangs
+   from the search box instead of the left edge, and sits above the station and
+   line panels, as the results it gives way to do. */
+.place-panel.search-home {
+    top: 64px;
+    z-index: 35;
+    /* Set from the visible height while it is open, so on a phone it ends
+       above the keyboard (search-home.js). */
+    max-height: var(--search-home-max, calc(100vh - 84px));
+    transform-origin: top left;
+}
+
+.place-panel.search-home.hidden {
+    transform: translateY(-8px) scale(0.98);
+}
+
+.home-intro {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.006em;
+    color: rgba(235, 235, 245, 0.62);
+}
+
+.home-lines {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* One pill per trunk, the way the Lines filter groups them. */
+.home-group {
+    display: flex;
+    gap: 4px;
+    padding: 5px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+/* These bullets are links, so larger than the 22px ones that only label. */
+.home-lines .alert-bullet {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+    text-decoration: none;
+}
+
+.home-lines .alert-bullet--wide {
+    width: auto;
+    padding: 0 8px;
+    border-radius: 14px;
+}
+
+/* The shuttles and the SIR, by name. */
+.home-named {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.home-named a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 14px;
+    text-decoration: none;
+}
+
+.home-named .alert-bullet {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+}
+
+.home-named .alert-bullet--wide {
+    width: auto;
+    padding: 0 6px;
+    border-radius: 12px;
+    font-size: 11px;
+}
+
+@media (hover: hover) {
+    .home-lines .alert-bullet:hover { filter: brightness(1.15); }
+    .home-named a:hover { background: rgba(255, 255, 255, 0.11); }
+}
+
+/* While you type, the station results take the home panel's place, at its
+   width and in its material: 44px down from the search bar's top is the
+   panel's 64px from the page's. Only the map's search; the trip planner's
+   fields keep their own list. */
+#search-bar .search-results {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    width: min(380px, calc(100vw - 40px));
+    margin-top: 0;
+    background: rgba(14, 16, 24, 0.78);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 640px) {
+    /* Hangs from the search box at the top, not a bottom sheet like the
+       station panel: the keyboard covers the bottom half while you search. */
+    .place-panel.search-home {
+        top: 64px;
+        bottom: auto;
+        left: 16px;
+        right: 16px;
+        width: auto;
+        max-height: var(--search-home-max, calc(100vh - 84px));
+        border-radius: 14px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        transform-origin: top center;
+    }
+
+    .place-panel.search-home.hidden {
+        transform: translateY(-8px);
+    }
+
+    /* The home page's copy before the app runs: closed on a phone, where open
+       it would cover the controls and half the map. It stays in the page as
+       text behind a tap on the search box. */
+    .place-panel.search-home--landing {
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transition: none;
+    }
+
+    #search-bar .search-results { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .place-panel.search-home.hidden { transform: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    #search-bar .search-results {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background: #0e1018;
+    }
+}
+
+@media (prefers-contrast: more) {
+    #search-bar .search-results { border-color: rgba(255, 255, 255, 0.7); }
+}
+
+/* Reduced motion for the place panel (#154): a fade, no movement. Last in the
+   file on purpose, since the panel's own rules and the phone sheet's come later
+   than the reduced-motion block near the top and would win on source order. */
+@media (prefers-reduced-motion: reduce) {
+    .place-panel {
+        transition: opacity var(--dur-hover) linear, visibility var(--dur-hover);
+    }
+
+    .place-panel.hidden {
+        transform: none;
+    }
 }

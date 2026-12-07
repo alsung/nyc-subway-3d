@@ -33,7 +33,7 @@
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 let ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const JSON_OUT = 'docs/architecture.json';
@@ -184,6 +184,11 @@ const externalFor = (url) => EXTERNALS.find((e) => url.includes(e.host));
 
 // Hosts that are this project rather than a third party.
 const OWN_HOSTS = [/^localhost$/, /^127\.0\.0\.1$/, /^localexpress\.nyc$/, /\.fly\.dev$/, /\.vercel\.app$/];
+
+// Hosts that name a vocabulary rather than a service: the pre-built pages
+// (#155) write schema.org types and the sitemap namespace, and nothing ever
+// sends them a request.
+const NAMESPACE_HOSTS = [/^schema\.org$/, /^www\.sitemaps\.org$/];
 
 function touches(decls, root, tableNames) {
     const names = reach(decls, root);
@@ -479,7 +484,7 @@ const DECLARED = {
         { id: 'fly-db', label: 'nyc-subway-db', provider: 'Fly.io Postgres', detail: 'Fly Postgres app in ewr on a 1 GB volume, with volume snapshots kept 5 days. The API reaches it through the DATABASE_URL secret.' },
     ],
     services: [
-        { id: 'vercel', label: 'Vercel', kind: 'hosting', detail: 'Builds every push with vercel.json buildCommand, serves dist/ and the SPA rewrite. Production alias localexpress.nyc.' },
+        { id: 'vercel', label: 'Vercel', kind: 'hosting', detail: 'Builds every push with vercel.json buildCommand and serves dist/: dist/404.html, with a 404, for any address with no file, and the app for /verify and /reset-password. Production alias localexpress.nyc.' },
         { id: 'vercel-analytics', label: 'Vercel Web Analytics', kind: 'monitoring', detail: 'Page views from @vercel/analytics inject().' },
         { id: 'namecheap', label: 'Namecheap DNS', kind: 'dns', detail: 'Registrar and DNS for localexpress.nyc (expires 2027-09-02). The send. subdomain holds the Resend sending records.' },
         { id: 'fly-grafana', label: 'Fly managed Grafana', kind: 'monitoring', detail: 'Dashboard grafana/nyc-subway-api.json over the same Prometheus. No alerting; rules run in CI.' },
@@ -507,7 +512,8 @@ export function unknownHosts(root = ROOT) {
             for (const [url] of stripComments(text).matchAll(/https?:\/\/[^\s"'`?)\\]+/g)) {
                 const host = url.replace(/^https?:\/\//, '').split(/[/:]/)[0];
                 // Placeholders such as "https://…vercel.app" in usage text.
-                if (!/^[a-z0-9.-]+$/i.test(host) || OWN_HOSTS.some((re) => re.test(host)) || externalFor(url)) continue;
+                if (!/^[a-z0-9.-]+$/i.test(host) || OWN_HOSTS.some((re) => re.test(host))
+                    || NAMESPACE_HOSTS.some((re) => re.test(host)) || externalFor(url)) continue;
                 if (!found.has(host)) found.set(host, `${file}:${i + 1}`);
             }
         });
@@ -882,4 +888,4 @@ function main() {
     console.log(`wrote ${JSON_OUT}, ${HTML_OUT} and the ${README} diagram: ${summary}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -101,9 +101,19 @@ export function routeLabelsFor(routeIds, routeMap) {
  *   3. The compass heading, when there is no destination to name either —
  *      truthful, just unhelpful.
  */
-export function directionLabel(meta, stopId, direction, destinationStopId) {
+export function directionLabel(meta, stopId, direction, destinationStopId, { reversed = false } = {}) {
     const row = meta?.get(stopId);
-    const raw = direction === 'S' ? row?.south : row?.north;
+    // A line that runs against the station's labels (the M on the Jamaica
+    // line, see reversedStations) reads the other direction's.
+    const [own, other] = (direction === 'S') !== reversed ? [row?.south, row?.north] : [row?.north, row?.south];
+    // Where one direction is "Last Stop", the train itself says which applies:
+    // one ending here is at its last stop, and one going on is not. MTA's
+    // labels at 34 St-Hudson Yards put "Last Stop" on the side trains leave by.
+    let raw = own;
+    if (destinationStopId && (own === LAST_STOP || other === LAST_STOP)) {
+        const endsHere = String(destinationStopId).replace(/[NS]$/, '') === stopId;
+        raw = endsHere ? LAST_STOP : (own === LAST_STOP ? other : own);
+    }
     const fallback = direction === 'S' ? 'Southbound' : 'Northbound';
 
     if (raw && !GENERIC.has(raw.toLowerCase())) return raw;

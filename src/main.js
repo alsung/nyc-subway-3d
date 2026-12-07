@@ -7,16 +7,23 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { createMap, addStationLayer, setStationAlerts, addRouteLines, addTripPathLayer, applyBasemapRestraint } from './scene/renderer.js';
 import { addEntranceLayer, setEntrancesFor } from './scene/entrances.js';
 import { addPlatformLayer, setPlatformsFor } from './scene/platform-layer.js';
-import { setLineVisibility, highlightLine, clearLineHighlight, dimAllLines, showTripPath } from './scene/lines.js';
+import { setLineVisibility, highlightLine, clearLineHighlight, dimAllLines, showTripPath, highlightStations, onLitLine } from './scene/lines.js';
+import { nearestWithin, targetSize, POINTER_TARGET_PX } from './scene/hit-test.js';
+import { linesByStation, reversedAt } from './core/line-order.js';
+import { entranceCount } from './core/entrances.js';
 import { addTrainLayer, buildRouteIndex, createTrainState, syncTrains, setTrainVisibility, setTrainsEnabled, startTrainLoop } from './scene/train-layer.js';
 import { flyToStation, fitPadding } from './ui/camera.js';
 import { buildLinesPanel } from './ui/lines-panel.js';
-import { buildPopup, showPopup, showPopupLoading, hidePopup, setStationNames } from './ui/popup.js';
+import { buildPopup, showPopup, showPopupLoading, hidePopup, setStationNames, setStationPanel } from './ui/popup.js';
 import { buildSearch } from './ui/search.js';
+import { buildSearchHome, PHONE_QUERY } from './ui/search-home.js';
 import { buildTripPlanner } from './ui/trip-planner.js';
 import { tripPathFeatures } from './core/trip-path.js';
 import { buildAlertsPanel } from './ui/alerts-panel.js';
-import { loadAndParseGTFS, loadStationMeta, loadEntrances, usingEmbeddedData, showEmbeddedDataWarning } from './core/gtfs-loader.js';
+import { loadAndParseGTFS, loadStationMeta, loadEntrances, loadLineOrder, usingEmbeddedData, showEmbeddedDataWarning } from './core/gtfs-loader.js';
+import { stationModel, lineModel } from './core/place-card.js';
+import { HOME, stationPageMeta, linePageMeta } from './core/page-meta.js';
+import { setPageHead } from './ui/page-head.js';
 import { loadPlatforms, loadCarPositions } from './core/rt-loader.js';
 import { buildStationComplexes } from './core/gtfs-parser.js';
 import { buildCorridors } from './core/corridors.js';
@@ -29,7 +36,8 @@ import { tryRestoreSession } from './core/auth.js';
 import { loadFeatures } from './core/features.js';
 import { loadCommutes } from './core/commutes.js';
 import { stationPath, parseStationPath, parseLinePath, lineRouteIds } from './core/slugs.js';
-import { buildLineChip, lineName } from './ui/line-chip.js';
+import { buildLinePanel } from './ui/line-panel.js';
+import { alertsForTrunk } from './core/alert-status.js';
 import { buildAuthButton } from './ui/auth-button.js';
 import { buildAuthModal } from './ui/auth-modal.js';
 import { buildSettingsModal } from './ui/settings-modal.js';
@@ -92,12 +100,13 @@ async function init() {
     // Fetched together: both files are small and independent of the GTFS
     // parse, and serialising them behind it would delay the UI for data that
     // only labels tabs and marks entrances.
-    const [{ stations, routeMap, lineRoutes }, stationMeta, entrancesByComplex, platformsByComplex, carPositions] = await Promise.all([
+    const [{ stations, routeMap, lineRoutes }, stationMeta, entrancesByComplex, platformsByComplex, carPositions, lineOrder] = await Promise.all([
         loadAndParseGTFS(),
         loadStationMeta(),
         loadEntrances(),
         loadPlatforms(),
         loadCarPositions(),
+        loadLineOrder(),
     ]);
 
     // Arrivals name their destination by GTFS id; the popup needs a name.
@@ -133,17 +142,38 @@ async function init() {
     // through this before it is stored, because a station that reaches the
     // popup knowing only its own id loses the other platforms' metadata: the
     // direction labels for the 7 and the shuttle at Times Sq live on records
-    // the 1/2/3 id has never heard of. A map click already carries the full
-    // set; search and the alerts panel do not.
-    const withComplex = (station) => station.stationIds
-        ? station
-        : { ...station, stationIds: stationGroups.get(station.id) ?? [station.id] };
+    // the 1/2/3 id has never heard of. A click on one platform's dot at street
+    // zoom carries only that platform, so it is widened too, and the arrivals,
+    // their labels and the panel all cover the same complex.
+    // Only an MTA complex is used. Without stations.json the groups fall back
+    // to station names, and the six "86 St" stations would become one.
+    const withComplex = (station) => ({
+        ...station,
+        stationIds: (complexOf.get(station.id) && stationGroups.get(station.id))
+            || station.stationIds || [station.id],
+    });
 
     // Entrances belong to the complex, so a station opened from search and the
     // same station clicked on the map resolve to the same set. A station with
     // no entrance data simply clears the layer rather than leaving the previous
     // station's dots on screen.
     const stationById = new Map(stations.map(st => [st.id, st]));
+
+    // What the station panel says about a station beyond its arrivals (#154):
+    // borough, entrances, and each line's neighbors and hours. Built once per
+    // station opened, from the same core/place-card.js the pre-built pages use.
+    const complexForStation = (id) => complexById.get(String(complexOf.get(id)));
+    const stationPanelModel = (station) => {
+        const complex = complexOfStation(station)
+            ?? { name: station.name, stationIds: station.stationIds ?? [station.id] };
+        return stationModel(complex, {
+            meta: stationMeta,
+            lineOrder,
+            entrances: entranceCount(entrancesByComplex.get(String(complex.complexId))),
+            complexOf: complexForStation,
+            nameOf: (id) => stationById.get(id)?.name,
+        });
+    };
 
     const showEntrances = (station) => {
         const complexId = station ? complexOf.get(station.id) : null;
@@ -178,6 +208,9 @@ async function init() {
     // Starts empty so a popup opened before the first response simply shows no
     // alerts rather than waiting on one.
     let alerts = [];
+    // False until the first alerts response, so the line panel can tell "no
+    // alerts" from "not loaded yet" and never claims good service it can't see.
+    let alertsLoaded = false;
     let consecutiveFailures = 0;
 
     if (usingEmbeddedData) showEmbeddedDataWarning(document.getElementById('ui'));
@@ -210,12 +243,19 @@ async function init() {
     // and the #lines / #alerts hash are carried through every change, so the
     // hash panels keep working on top of either.
 
-    const BASE_TITLE = document.title;
+    // The page's head follows what's open (#155): a station's or a line's
+    // title, description and canonical URL, or HOME's when nothing is. HOME is
+    // a constant rather than the title the page loaded with, since a pre-built
+    // station page loads with the station's.
     const allRouteIds = Object.keys(routeMap);
     // The line a /line URL is showing, or null.
     let activeLine = null;
     // The trip planner's open itinerary, or null.
     let activeTrip = null;
+    // The home panel under the search bar (#155). Built further down, after
+    // followPanelLink, which opens its line links; anything that opens a
+    // station, a line or the trip planner closes it.
+    let searchHome = null;
 
     // Marks a history entry this page pushed for a station. Closing the popup
     // steps back over a marked entry; on any other (a link the visitor arrived
@@ -239,14 +279,42 @@ async function init() {
         history.replaceState(null, '', `/${window.location.search}${window.location.hash}`);
     };
 
+    // On a phone the station and line panels, Status and Lines are all bottom
+    // sheets in the same place, so the one opened last is the only one shown.
+    // Status and Lines open from the hash; closeHashSheet takes it off the
+    // current entry, and the hashchange it sends closes them as Back would.
+    // It goes by what is showing as well as by the hash, since Back to a
+    // station from a sheet changes the path too, and then no hashchange comes.
+    const onPhone = () => Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
+    const SHEET_HASHES = ['#alerts', '#lines'];
+    const hashSheetOpen = () => onPhone() && SHEET_HASHES.includes(window.location.hash);
+    const sheetShowing = () => ['alerts-panel', 'lines-panel']
+        .some(id => document.getElementById(id)?.classList.contains('hidden') === false);
+    const closeHashSheet = () => {
+        if (!onPhone()) return;
+        if (hashSheetOpen()) history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}`);
+        else if (!sheetShowing()) return;
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+
     // Sets the route dimming from what is on screen: an open trip dims every
     // route under its own path, a line view dims all but its line, and
     // otherwise nothing is dimmed. Re-run after anything changes the dimming
     // (a popup's route bullet), so the trip and the line view outlast it.
+    // Stations follow the lines (#160): a line view lights its own stops and
+    // dims the rest; a trip leaves them alone, which #150 will change.
     const applyHighlight = () => {
-        if (activeTrip) dimAllLines(map);
-        else if (activeLine) highlightLine(map, lineRouteIds(activeLine, allRouteIds));
-        else clearLineHighlight(map);
+        if (activeTrip) {
+            dimAllLines(map);
+            highlightStations(map, null);
+        } else if (activeLine) {
+            const ids = lineRouteIds(activeLine, allRouteIds);
+            highlightLine(map, ids);
+            highlightStations(map, ids);
+        } else {
+            clearLineHighlight(map);
+            highlightStations(map, null);
+        }
     };
 
     // Draws the open trip's ridden stretches and walks, or clears them. Waits
@@ -268,32 +336,60 @@ async function init() {
         map.fitBounds(
             [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
             // A short line (the 42 St Shuttle is under a kilometer) would
-            // otherwise zoom to street level and lose where it is.
-            { padding: 80, maxZoom: 15, duration: 900 },
+            // otherwise zoom to street level and lose where it is. The padding
+            // keeps the line beside the panel on desktop and above the sheet on
+            // a phone (#154, as #146 did for trips).
+            { padding: panelFitPadding('line-panel'), maxZoom: 15, duration: 900 },
         );
     };
 
     const showLine = (routeId) => {
+        searchHome?.close();
+        // After the same-line check: tapping Status or Lines changes the hash,
+        // which runs this again for the line already showing.
         if (activeLine === routeId) return;
+        closeHashSheet();
         activeLine = routeId;
-        lineChip.show(routeId);
+        const model = lineModel(routeId, {
+            lineOrder, routeMap,
+            complexOf: complexForStation,
+            nameOf: (id) => stationById.get(id)?.name,
+        });
+        linePanel.show(model);
+        syncTripBack();
+        updateLineStatus();
         applyHighlight();
         fitLine();
-        document.title = `${lineName(routeId, routeMap)} · Local Express`;
+        setPageHead(linePageMeta(routeId, model, routeMap));
     };
 
+    // A pre-built line panel the app kept, because the data to take it over
+    // is missing, has no activeLine but still closes.
     const clearLine = () => {
-        if (!activeLine) return;
+        if (!activeLine && !lineShown()) return;
         activeLine = null;
-        lineChip.hide();
+        linePanel.hide();
         applyHighlight();
-        document.title = BASE_TITLE;
+        setPageHead(HOME);
     };
 
-    const lineChip = buildLineChip(document.getElementById('ui'), routeMap, () => {
+    // ✕, Escape and "‹ Trip" on the line panel: back to the bare map, as the
+    // chip it replaced did.
+    const closeLine = () => {
         clearLine();
         if (parseLinePath(window.location.pathname, allRouteIds)) replaceWithHome();
-    });
+    };
+
+    const linePanel = buildLinePanel(document.getElementById('ui'), routeMap, closeLine);
+    // The line panel is showing, whether the app opened it (activeLine) or it
+    // is a pre-built page's panel kept when the data failed to load.
+    const lineShown = () => !linePanel.element.classList.contains('hidden');
+
+    // The line's alerts in effect now, refreshed with every alerts response.
+    const updateLineStatus = () => {
+        if (!activeLine) return;
+        linePanel.setStatus(alertsLoaded ? alertsForTrunk(alerts, lineRouteIds(activeLine, allRouteIds)) : null);
+    };
 
     // Every way into a station goes through here: a map click, search, the
     // alerts panel and a /station URL. lastStation is set before the popup
@@ -304,17 +400,31 @@ async function init() {
     // closes the popup in one press. 'none' is for syncing from the URL, which
     // is already right.
     function openStation(station, { history: mode = 'push' } = {}) {
+        searchHome?.close();
+        closeHashSheet();
         const wasOpen = lastStation !== null && !popup.classList.contains('hidden');
         clearLine();
         lastStation = withComplex(station);
         showEntrances(lastStation);
         flyToStation(map, lastStation);
+        const model = stationPanelModel(lastStation);
+        setStationPanel(popup, model, routeMap);
+        syncTripBack();
         openStationPopup(lastStation);
 
         const complex = complexOfStation(lastStation);
-        document.title = `${complex?.name ?? lastStation.name} · Local Express`;
-        const path = complex ? stationPath(complex) : null;
-        if (!path || mode === 'none' || window.location.pathname === path) return;
+        setPageHead(stationPageMeta(complex, model, routeMap));
+        // Without the station data a station gets no URL: the ids it has may
+        // not be MTA's. The address bar leaves the page it was on instead, so
+        // it never names a station other than the one showing.
+        const path = complex && !stationDataMissing() ? stationPath(complex) : null;
+        if (!path) {
+            if (mode !== 'none' && isPlacePath(window.location.pathname)) {
+                history.pushState(null, '', `/${window.location.search}${window.location.hash}`);
+            }
+            return;
+        }
+        if (mode === 'none' || window.location.pathname === path) return;
         setPath(path, mode === 'push' && !wasOpen ? 'push' : 'replace');
     }
 
@@ -325,37 +435,83 @@ async function init() {
         setEntrancesFor(map, null);
         setPlatformsFor(map, null);
         lastStation = null;
-        document.title = BASE_TITLE;
+        setPageHead(HOME);
         applyHighlight();
     };
 
-    const dismissPopup = () => {
-        const wasOpen = lastStation !== null;
+    // ✕ and Escape step back over a station entry we pushed, so Back and ✕ do
+    // the same thing. toTrip is for "‹ Trip" and the Trip button: stepping back
+    // there would land on whatever opened the station, and a line it was opened
+    // from would reopen over the trip, so the URL goes home instead.
+    // A pre-built panel the data couldn't place counts as open too.
+    // The station panel is showing, whether the app opened it or it is a
+    // pre-built page's panel kept when the data failed to load.
+    const stationShown = () => !popup.classList.contains('hidden');
+
+    const dismissPopup = ({ toTrip = false } = {}) => {
+        const wasOpen = lastStation !== null || stationShown();
         closeStation();
         if (wasOpen && parseStationPath(window.location.pathname)) {
-            if (isPushedEntry()) history.back();
+            if (isPushedEntry() && !toTrip) history.back();
             else replaceWithHome();
         }
     };
 
+    // Station data failed to load: no stations.json, or the GTFS files fell
+    // back to the few stations built into the app. Pre-built pages then know
+    // more than the app does.
+    const stationDataMissing = () => complexById.size === 0 || usingEmbeddedData;
+    // Without line-order.json the app would draw a line page's stops and hours
+    // as empty, so line pages stay pre-built then too. Station pages don't:
+    // the app's live arrivals matter more than the Next stops rows it can't
+    // fill.
+    const lineDataMissing = () => stationDataMissing() || Object.keys(lineOrder).length === 0;
+    const isPlacePath = (path) => Boolean(parseStationPath(path)) || path.startsWith('/line/');
+    // Whether this station or line URL belongs to its pre-built page, which
+    // the app leaves alone.
+    const keepsPrebuilt = (path) => (parseStationPath(path)
+        ? stationDataMissing()
+        : path.startsWith('/line/') && lineDataMissing());
+
+    const stationOfComplex = (complex) => ({
+        id: complex.stationIds[0], name: complex.name,
+        lat: complex.lat, lng: complex.lng, stationIds: complex.stationIds,
+    });
+
     // Brings the page into line with the address bar: on first load, and on
-    // Back and Forward.
-    const syncFromUrl = () => {
+    // Back and Forward (fromHistory).
+    const syncFromUrl = ({ fromHistory = false } = {}) => {
         const path = window.location.pathname;
+
+        // Without the station data, station and line URLs belong to their
+        // pre-built pages, which know more than the app does: the app never
+        // takes one over. On first load the pre-built panel simply stays, over a
+        // Status or Lines sheet in the hash, as a station the app opens does. When
+        // Back or Forward returns to one while the app shows something else,
+        // the page is loaded again, since the app can't rebuild a panel it has
+        // no data for. Only Back and Forward reload, so a reload can't repeat.
+        if (keepsPrebuilt(path)) {
+            const pageShown = parseStationPath(path) ? stationShown() : lineShown();
+            if (fromHistory && (lastStation || activeLine || !pageShown)) window.location.reload();
+            if (!fromHistory && pageShown) closeHashSheet();
+            return;
+        }
+
         const complexId = parseStationPath(path);
         if (complexId) {
             const complex = complexById.get(complexId);
             if (!complex) {
-                // A station id that does not exist. Real 404s are #119.
-                if (lastStation) closeStation();
+                // A station id the data doesn't have. Vercel answers an address
+                // with no page with the 404 page (#119), so this is a page the
+                // build wrote that the data, newer than the page, no longer
+                // has. The panel is closed even when nothing is open yet,
+                // since a pre-built page arrives with its panel open.
+                closeStation();
                 replaceWithHome();
                 return;
             }
             if (complexOfStation(lastStation) !== complex) {
-                openStation({
-                    id: complex.stationIds[0], name: complex.name,
-                    lat: complex.lat, lng: complex.lng, stationIds: complex.stationIds,
-                }, { history: 'none' });
+                openStation(stationOfComplex(complex), { history: 'none' });
             }
             // A link with an old or trimmed name still opens; the address bar
             // is corrected to the current name.
@@ -364,18 +520,74 @@ async function init() {
             return;
         }
 
-        if (lastStation) closeStation();
+        if (lastStation || stationShown()) closeStation();
 
         const routeId = parseLinePath(path, allRouteIds);
         if (routeId) showLine(routeId);
         else {
             clearLine();
-            if (path.startsWith('/line/')) replaceWithHome();
+            if (path.startsWith('/line/')) {
+                // A line the data doesn't have. As with a station above, a
+                // pre-built page for it arrives with the panel open.
+                linePanel.hide();
+                setPageHead(HOME);
+                replaceWithHome();
+            }
         }
     };
-    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('popstate', () => syncFromUrl({ fromHistory: true }));
 
-    popup.querySelector('.popup-close').addEventListener('click', dismissPopup);
+    popup.querySelector('.popup-close').addEventListener('click', () => dismissPopup());
+
+    // A station or line opened while the trip planner is open covers it (#154):
+    // one left panel at a time on desktop, one sheet on a phone. "‹ Trip" in the
+    // panel's header steps back to the trip, which is still there underneath.
+    const tripOpen = () => {
+        const panel = document.getElementById('trip-panel');
+        return Boolean(panel && !panel.classList.contains('hidden'));
+    };
+    const placeOpen = () => !popup.classList.contains('hidden') || !linePanel.element.classList.contains('hidden');
+    const backButtons = [popup, linePanel.element].map(panel => panel.querySelector('.place-back'));
+    const syncTripBack = () => backButtons.forEach(b => b.classList.toggle('hidden', !tripOpen()));
+    backButtons[0].addEventListener('click', () => dismissPopup({ toTrip: true }));
+    backButtons[1].addEventListener('click', closeLine);
+
+    // Status or Lines opened over a station or line on a phone closes it, by
+    // the rule at closeHashSheet. The URL goes home rather than back, so Back
+    // from the sheet returns to the station or line.
+    window.addEventListener('hashchange', () => {
+        if (!hashSheetOpen()) return;
+        if (lastStation || stationShown()) {
+            closeStation();
+            if (parseStationPath(window.location.pathname)) replaceWithHome();
+        }
+        if (activeLine || lineShown()) closeLine();
+    });
+
+    // The panels' links are real URLs, so they open in a new tab and work for
+    // crawlers on the pre-built pages. A plain click is handled here instead,
+    // without reloading the map. A station opened from a station replaces it;
+    // anything else gets a history entry of its own, so Back (or ✕ on a
+    // station reached from a line) returns to where the link was.
+    // A link to a page the app leaves pre-built (keepsPrebuilt) loads like any
+    // other link, so Back is an ordinary page back.
+    const followPanelLink = (e) => {
+        const link = e.target.closest('a[href^="/"]');
+        if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const href = link.getAttribute('href');
+        if (keepsPrebuilt(href)) return;
+        const complex = complexById.get(parseStationPath(href) ?? '');
+        if (complex) {
+            e.preventDefault();
+            openStation(stationOfComplex(complex));
+        } else if (parseLinePath(href, allRouteIds)) {
+            e.preventDefault();
+            history.pushState(null, '', `${href}${window.location.search}${window.location.hash}`);
+            syncFromUrl();
+        }
+    };
+    popup.addEventListener('click', followPanelLink);
+    linePanel.element.addEventListener('click', followPanelLink);
 
     // Escape closes the popup, as it already does for the lines panel, the
     // alerts panel and the search results. The popup was the only dismissible
@@ -392,8 +604,20 @@ async function init() {
         dismissPopup();
     });
 
-    const highlight = (routeId) => {
-        highlightLine(map, routeId);
+    // The line panel, by the same rule. It is never open at the same time as
+    // the station panel: opening either one closes the other.
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || linePanel.element.classList.contains('hidden')) return;
+        closeLine();
+    });
+
+    // The lines a station panel's selected trunk highlights (those with trains
+    // arriving there), with their stops lit and every other station dimmed
+    // (#160).
+    const highlight = (routeIds) => {
+        const ids = [routeIds ?? []].flat().filter(Boolean);
+        highlightLine(map, ids);
+        highlightStations(map, ids.length ? ids : null);
     };
 
     buildLinesPanel(
@@ -421,11 +645,11 @@ async function init() {
     const settingsModal = buildSettingsModal(document.getElementById('settings-modal'));
     buildAuthButton(document.getElementById('app-footer'), authModal.open, settingsModal);
 
-    // Measured each time, not fixed: the trip panel is a side panel on desktop
-    // and a bottom sheet on a phone, and the sheet's height depends on the
-    // itinerary. onPlan runs just after the itinerary opens, so the panel is
+    // Measured each time, not fixed: the trip and line panels are side panels
+    // on desktop and bottom sheets on a phone, and a sheet's height depends on
+    // what it holds. Both callers run just after their panel opens, so it is
     // measured at its full height.
-    const tripFitPadding = () => {
+    function panelFitPadding(panelId) {
         const view = map.getContainer().getBoundingClientRect();
         const relative = (id) => {
             const r = document.getElementById(id)?.getBoundingClientRect();
@@ -433,8 +657,9 @@ async function init() {
             return { left: r.left - view.left, top: r.top - view.top, right: r.right - view.left, bottom: r.bottom - view.top };
         };
         const topInset = Math.max(0, ...['search-bar', 'view-controls'].map(id => relative(id)?.bottom ?? 0));
-        return fitPadding({ width: view.width, height: view.height }, relative('trip-panel'), topInset);
-    };
+        return fitPadding({ width: view.width, height: view.height }, relative(panelId), topInset);
+    }
+    const tripFitPadding = () => panelFitPadding('trip-panel');
 
     buildTripPlanner(
         document.getElementById('ui'), searchEntries, stations, routeMap,
@@ -462,16 +687,34 @@ async function init() {
             onClear: () => {
                 activeTrip = null;
                 drawTrip();
+                syncTripBack();
             },
+            // A station or line panel, or the home panel, on top takes Escape
+            // first.
+            isCovered: () => placeOpen() || Boolean(searchHome?.isOpen()),
         },
         authModal,
     );
+
+    // Opening the trip planner closes a station or line panel that would cover
+    // it; the planner is what was just asked for. Runs after the planner's own
+    // toggle.
+    document.getElementById('btn-trip').addEventListener('click', () => {
+        searchHome?.close();
+        if (tripOpen() && stationShown()) dismissPopup({ toTrip: true });
+        if (tripOpen() && (activeLine || lineShown())) closeLine();
+        syncTripBack();
+    });
 
     // Fetches arrivals for a station on demand (Phase 5 lazy per-station fetch).
     // A station may be a raw GTFS station (from search) or an enriched click
     // object with stationIds already resolved; a station complex spans several
     // GTFS IDs, so we fetch each in parallel and merge, deduped by tripId. Failed
     // fetches are skipped. Returns a sorted array, or null when there are none.
+    // Whether any of these lines runs against MTA's direction labels at this
+    // platform, so the arrival tabs agree with Next stops (the M at Marcy Av).
+    const isReversed = (routeIds, stopId) => reversedAt(lineOrder, routeIds, stopId);
+
     async function getArrivals(station) {
         const ids = station.stationIds ?? stationGroups.get(station.id) ?? [station.id];
         // allSettled, not all: a rejected request has to stay distinguishable
@@ -492,13 +735,25 @@ async function init() {
         // refreshRT already retries every 30s, and looping against an API that
         // is genuinely down helps nobody.
         showPopup(popup, station, routeMap, result, highlight,
-            () => openStationPopup(station), alerts, stationMeta);
+            () => openStationPopup(station), alerts, stationMeta, isReversed);
     }
+
+    // Open when the home page loads on a wide screen, where it sits over New
+    // Jersey. On a phone it would cover the controls and half the map, so it
+    // waits for the search box. Any other address the app was served on (an
+    // old station link, say) starts with it closed.
+    searchHome = buildSearchHome(document.getElementById('ui'), {
+        routeMap,
+        lineIds: Object.keys(lineOrder ?? {}),
+        anchor: document.getElementById('search-bar'),
+        openOnLoad: window.location.pathname === '/' && !window.matchMedia?.(PHONE_QUERY)?.matches,
+        onLinkClick: followPanelLink,
+    });
 
     buildSearch(
         searchEntries, document.getElementById('search-bar'),
         (station) => openStation(station),
-        { routeMap, labelFor: searchEntryLabel },
+        { routeMap, labelFor: searchEntryLabel, emptyState: searchHome },
     );
 
     // A /station or /line link opens straight away, before the map's tiles
@@ -528,7 +783,7 @@ async function init() {
         complexRouteCounts.set(c.stationIds[0], total);
     }
 
-    addStationLayer(map, complexes, stations, complexRouteCounts, routeCounts);
+    addStationLayer(map, complexes, stations, complexRouteCounts, routeCounts, linesByStation(lineOrder));
 
     // Added after the station layers so it can be inserted beneath them: the
     // dots are the anchor and the lines run behind them.
@@ -587,7 +842,7 @@ async function init() {
                 const result = await getArrivals(station);
                 if (lastStation === station && !popup.classList.contains('hidden')) {
                     showPopup(popup, station, routeMap, result, highlight,
-                        () => openStationPopup(station), alerts, stationMeta);
+                        () => openStationPopup(station), alerts, stationMeta, isReversed);
                 }
             }
         } catch {
@@ -610,9 +865,16 @@ async function init() {
     // do about an alerts outage.
     async function refreshAlerts() {
         try {
-            const { alerts: fresh } = await fetchAlerts();
+            const { alerts: fresh, updatedAt } = await fetchAlerts();
+            // The API answers with no alerts and no updatedAt until its first
+            // fetch from MTA after a deploy. That is "not loaded yet", not good
+            // service, so it changes nothing: before the first real answer the
+            // line status stays empty, and after one its alerts are kept.
+            if (!updatedAt) return;
             alerts = fresh ?? [];
+            alertsLoaded = true;
             setStationAlerts(map, alertedStationIds(alerts));
+            updateLineStatus();
         } catch {
             // Keep the last known alerts rather than clearing the rings: a
             // dropped request is not evidence that service was restored.
@@ -624,17 +886,33 @@ async function init() {
     setInterval(refreshRT, RT_REFRESH_MS);
     setInterval(refreshAlerts, RT_REFRESH_MS);
 
-    // All four circle layers — complexes (low zoom) and individuals (high zoom).
-    // Both store stationIds as a pipe-separated string so this handler is uniform.
+    // Every station circle layer: complexes (low zoom), individuals (high zoom),
+    // and a selected line's stops, which shows stops the complex layers leave
+    // out at city zoom and only while a line is selected (#160). All of them
+    // store stationIds as a pipe-separated string, so this handler is uniform.
     const STATION_LAYERS = [
         'station-complexes-major', 'station-complexes-minor',
         'station-circles-major',   'station-circles-minor',
+        'station-line-stops',
     ];
 
+    // The station a tap or click at `point` means: the nearest dot within half
+    // a target size, a lit line's stops first (#164). The dots are drawn small
+    // at city zoom, so the area that answers is larger than the dot.
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)');
+    function stationAt(point, size) {
+        const r = size / 2;
+        const hits = map.queryRenderedFeatures(
+            [[point.x - r, point.y - r], [point.x + r, point.y + r]],
+            { layers: STATION_LAYERS },
+        );
+        return nearestWithin(hits, point, (c) => map.project(c), r, onLitLine);
+    }
+
     map.on('click', (e) => {
-        const features = map.queryRenderedFeatures(e.point, { layers: STATION_LAYERS });
-        if (!features.length) return;
-        const feat = features[0];
+        const size = targetSize(e.originalEvent?.pointerType, coarsePointer?.matches ?? false);
+        const feat = stationAt(e.point, size);
+        if (!feat) return;
         const ids = feat.properties.stationIds.split('|');
         if (!stations.find(s => s.id === ids[0])) return;
         openStation({
@@ -646,10 +924,16 @@ async function init() {
         });
     });
 
-    for (const layer of STATION_LAYERS) {
-        map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
-        map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
-    }
+    // The hand cursor shows wherever a click would open a station, so it uses
+    // the same test as the click rather than the drawn dot's edge.
+    let pointing = false;
+    const setPointing = (on) => {
+        if (on === pointing) return;
+        pointing = on;
+        map.getCanvas().style.cursor = on ? 'pointer' : '';
+    };
+    map.on('mousemove', (e) => setPointing(Boolean(stationAt(e.point, POINTER_TARGET_PX))));
+    map.on('mouseout', () => setPointing(false));
 }
 
 // ── Privacy modal ──────────────────────────────────────────────────────────

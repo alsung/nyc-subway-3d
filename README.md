@@ -201,7 +201,7 @@ The frontend is a static Vite build on Vercel (localexpress.nyc). The API is one
 ```mermaid
 flowchart LR
     subgraph web["Browser · Vercel"]
-        fe["Web app (Vite, MapLibre)<br/>46 modules"]
+        fe["Web app (Vite, MapLibre)<br/>53 modules"]
     end
     subgraph api["API · nyc-subway-api"]
         r_health["GET /health"]
@@ -361,7 +361,7 @@ flowchart LR
 
 ## 8. Phase Roadmap
 
-As of 2026-11-03, Phases 1–10 are complete and Phase 11 is next. The phase numbers here match the GitHub issues (`P10-x`, `P11-x`, label `phase:11`). Phases 12–16 are planned but have no issues yet.
+As of 2026-12-06, Phases 1–11 are complete. The phase numbers here match the GitHub issues (`P10-x`, `P11-x`, label `phase:11`). Phases 12–16 are planned but have no issues yet.
 
 | Phase | Name | Status | Key deliverable |
 |---|---|---|---|
@@ -376,7 +376,7 @@ As of 2026-11-03, Phases 1–10 are complete and Phase 11 is next. The phase num
 | 8.5 | Production Operations | Complete | Deep health checks, UptimeRobot monitoring and public status page, feedback link, privacy note, incident template |
 | 9 | User Accounts | Complete | Google sign-in and email/password on our own JWT auth, Postgres on Fly, saved commutes, account settings and deletion, feature flags |
 | 10 | Security Hardening + Monitoring | Complete | Account deletion fixes, Postgres tests in CI, rate limiting, session and input hardening, CSP, alerts for server errors, disk and memory |
-| 11 | SEO + Shareable URLs | Next | Station and line URLs, pre-rendered station and line pages with a sitemap, real 404s and canonical URLs |
+| 11 | SEO + Shareable URLs | Complete | Station and line URLs, pre-rendered station and line pages with a sitemap, real 404s and canonical URLs |
 | 12 | Push Notifications | Planned | Departure reminders, delay alerts scoped to saved routes and commute windows |
 | 13 | AI Agent Layer | Planned | Claude API tool-use agent; natural language trip queries, proactive commute intelligence (Pro) |
 | 14 | Mobile App | Planned | Native shell over the web app; homescreen presence, push notification support, offline schedules |
@@ -952,7 +952,9 @@ returned **200 `text/html`** — the SPA rewrite in `vercel.json` serves `index.
 for any path that is not a real file, so crawlers were parsing 1.4 KB of markup as
 robots syntax. That is the same catch-all that once served the app shell for missing
 GTFS files and kept a broken data pipeline invisible for weeks. Both `robots.txt` and
-`sitemap.xml` are now real files in `public/`.
+`sitemap.xml` became real files in `public/`. Phase 11 later moved the sitemap into the
+build, which writes `dist/sitemap.xml` with every station and line page (#155), and
+removed the catch-all rewrite, so a missing path now gets a real 404 (#119).
 
 **Performance is 45 and is not being chased.** The breakdown is FCP 0.9 s and CLS
 0.018 — both good — against a Total Blocking Time of **3,690 ms**. That is the main
@@ -1951,19 +1953,22 @@ Make the accounts from Phase 9 safe before any traffic push: account deletion th
 ## 20. Phase 11 — SEO + Shareable URLs
 
 ### Goal
-Give search engines and people something to link to. Today the site is one indexable URL with no body text, and the `vercel.json` catch-all returns 200 for any path. Generic map searches can't be won, so the plan targets long-tail searches for individual stations and lines, with a page for each. Distribution (Reddit, Show HN) brings the first visitors. Phase 10 had to ship first, so that traffic arrives to rate limits, a CSP and working alerts.
+Give search engines and people something to link to. Before this phase the site was one indexable URL with no body text, and the `vercel.json` catch-all returned 200 for any path. Generic map searches can't be won, so the plan targets long-tail searches for individual stations and lines, with a page for each. Distribution (Reddit, Show HN) brings the first visitors. Phase 10 had to ship first, so that traffic arrives to rate limits, a CSP and working alerts.
 
-### Status — next
+### Status — complete
 
 | Issue | | Notes |
 |---|---|---|
-| #116 P11-0 | Search Console + Bing baseline | Manual. Start first, so there is a measurement from before the new pages. |
+| #116 P11-0 | Search Console + Bing baseline | Manual. Search Console and Bing verified and the sitemap submitted on 2026-12-04. The baseline numbers come from the Performance report. |
 | #117 P11-1 | Station and line URLs with deep linking | Station slugs include the complex id (`/station/611-times-sq-42-st`), because 55 complex names repeat. |
-| #118 P11-2 | Pre-rendered station and line pages + generated sitemap | About 445 station pages and 25 line pages. Line stop order comes from `stop_times.txt`, extracted at build time and never copied into `public/`. |
-| #119 P11-3 | Real 404s, canonical URLs, noindex auth pages | Removes the catch-all rewrite, so it must merge after #118. |
+| #118 P11-2 | Pre-rendered station and line pages + generated sitemap | Split into #153 (line stop order), #154 (station and line panels) and #155 (pre-built pages, sitemap and the home panel). 445 station pages and 26 line pages. Line stop order comes from `stop_times.txt`, extracted at build time and never copied into `public/`. |
+| #160, #161, #164 | Line focus, next-train times, station dot size | A selected line lights up its stops, Next stops rows show the next train, and station dots grow with zoom and have a 44px tap area. |
+| #119 P11-3 | Real 404s, canonical URLs, noindex auth pages | Removes the catch-all rewrite, so it must merge after #118. Old and id-only station links are forwarded to their page from the 404. |
+| #152 | Trip From/To fields on Escape and blur | The fields go back to the station they picked instead of closing the trip panel. |
+| #174 P11-4 | Googlebot loads the data files | robots.txt blocked `/gtfs/`, so Google rendered the fallback map. The data files are now allowed and carry an `X-Robots-Tag: noindex` header instead. |
 
 ### Design constraint
-A station page shows the same text a visitor sees on the map. Where the station card sits on the map page is still open for #118, but the text has to stay visible. Showing it to crawlers while hiding it from visitors is cloaking.
+A station page shows the same text a visitor sees on the map. The panel sits on the left on desktop and in a bottom sheet on phones, on the pre-built page and in the app alike, so the text stays visible. Showing it to crawlers while hiding it from visitors is cloaking.
 
 ---
 
@@ -2354,7 +2359,11 @@ vercel deploy --prod
 `vercel.json` configures:
 - Build command: `npm run build`
 - Output directory: `dist/`
-- SPA rewrite: all routes → `index.html`
+- A `/status` redirect to the uptime page, and rewrites for `/verify` and
+  `/reset-password` only. Every other path is a real file, a pre-built station
+  or line page, or the 404 page (#119)
+- `trailingSlash: false`
+- The CSP and security headers, and `X-Robots-Tag: noindex` on the data files (#174)
 - Asset cache headers: `Cache-Control: public, max-age=31536000, immutable` for hashed chunks
 
 ### Go Proxy — Phase 4 (Fly.io) — retired 2026-08-12
