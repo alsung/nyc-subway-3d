@@ -248,6 +248,11 @@ describe('panelIsOpen', () => {
         expect(panelIsOpen('<div id="station-popup" class="place-panel hidden">', 'station-popup')).toBe(false);
     });
 
+    it('reads classes split by any whitespace', () => {
+        expect(panelIsOpen('<div id="line-panel" class="place-panel\n\tplace-panel--line\thidden">', 'line-panel')).toBe(false);
+        expect(panelIsOpen('<div id="line-panel" class=" place-panel  place-panel--line ">', 'line-panel')).toBe(true);
+    });
+
     it('fails a page without the panel', () => {
         expect(panelIsOpen('<div id="ui"></div>', 'line-panel')).toBe(false);
     });

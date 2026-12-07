@@ -79,7 +79,7 @@ export function pageFile(dist, path) {
  * hidden. Reads the class list as words, whatever order the classes are in.
  */
 export function panelIsOpen(html, panelId) {
-    const classes = new RegExp(`id="${panelId}" class="([^"]*)"`).exec(html)?.[1].split(' ');
+    const classes = new RegExp(`id="${panelId}" class="([^"]*)"`).exec(html)?.[1].trim().split(/\s+/);
     return Boolean(classes?.includes('place-panel') && !classes.includes('hidden'));
 }
 
@@ -297,7 +297,7 @@ function main() {
         + `and the 404 page, and a sitemap of ${pages.length + 1} URLs`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     try {
         main();
     } catch (err) {

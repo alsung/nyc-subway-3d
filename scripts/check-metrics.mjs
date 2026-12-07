@@ -266,4 +266,4 @@ async function main() {
 }
 
 // Only when run directly, so tests can import the pure parts.
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

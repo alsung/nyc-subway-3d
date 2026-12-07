@@ -888,4 +888,4 @@ function main() {
     console.log(`wrote ${JSON_OUT}, ${HTML_OUT} and the ${README} diagram: ${summary}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

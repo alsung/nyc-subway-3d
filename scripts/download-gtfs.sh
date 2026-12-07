@@ -86,14 +86,15 @@ if [[ $force -eq 0 ]]; then
     fi
 fi
 
-# line-order.json is written last, so having it is what tells the check above
-# that the data is complete. It goes first: a refresh that fails partway then
-# downloads everything again on the next build, instead of skipping and
-# shipping new schedules with the old stop order and hours.
-rm -f "$LINE_ORDER_OUT"
-
 echo "Downloading GTFS static data..."
 curl -fsSL "$GTFS_URL" -o "$TMP_ZIP"
+
+# line-order.json is written last, so having it is what tells the check above
+# that the data is complete. It goes before the first file is replaced: a
+# refresh that fails partway then downloads everything again on the next
+# build, instead of skipping and shipping new schedules with the old stop
+# order and hours. A download that fails leaves the old data whole and usable.
+rm -f "$LINE_ORDER_OUT"
 
 echo "Extracting..."
 unzip -o "$TMP_ZIP" "${FILES[@]}" -d "$OUT_DIR"
