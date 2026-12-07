@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE } from '../src/core/page-meta.js';
 import { HOME_HEADING } from '../src/core/place-card.js';
-import { NOT_FOUND_HEADING } from './build-seo-pages.mjs';
+import { NOT_FOUND_HEADING, panelIsOpen } from './build-seo-pages.mjs';
 import { parseStationPath } from '../src/core/slugs.js';
 
 const DIST = 'dist';
@@ -180,9 +180,7 @@ try {
             // app; a page missing any of them is a dead end for whoever lands
             // on it.
             if (canonicalOf(html) !== `${SITE}${path}`) problems.push(`${path} canonical is ${canonicalOf(html)}`);
-            if (!html.includes(`id="${panelId}" class="place-panel`) || html.includes(`id="${panelId}" class="place-panel hidden`)) {
-                problems.push(`${path} has no open #${panelId}`);
-            }
+            if (!panelIsOpen(html, panelId)) problems.push(`${path} has no open #${panelId}`);
             if (!html.includes(`id="${titleId}"`)) problems.push(`${path} has no heading`);
             // The home panel's heading would be a second h1 on the page.
             if (html.includes('id="search-home"')) problems.push(`${path} carries the home panel`);

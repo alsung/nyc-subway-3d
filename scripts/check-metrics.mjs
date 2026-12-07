@@ -17,6 +17,8 @@
 //
 //   fly tokens create readonly -o personal | gh secret set FLY_METRICS_TOKEN
 
+import { pathToFileURL } from 'node:url';
+
 const ORG = process.env.FLY_ORG ?? 'personal';
 const PROM = `https://api.fly.io/prometheus/${ORG}/api/v1/query`;
 
@@ -264,4 +266,4 @@ async function main() {
 }
 
 // Only when run directly, so tests can import the pure parts.
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

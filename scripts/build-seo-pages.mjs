@@ -18,7 +18,8 @@
 // script uses to send an old or trimmed station link on to the right one.
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseStops, parseRoutes, buildStationComplexes } from '../src/core/gtfs-parser.js';
 import { buildStationMeta, complexIdIndex } from '../src/core/station-meta.js';
 import { parseEntrances, indexByComplex, entranceCount } from '../src/core/entrances.js';
@@ -39,6 +40,48 @@ const PANEL_MARKER = /<!-- place-panel:[\s\S]*?-->/g;
 // Only the home page fills it; every other page has it removed, so a station
 // page carries one heading, its station's.
 const HOME_MARKER = /<!-- search-home:[\s\S]*?-->/g;
+
+// What feed ids and colors must look like before they go into file paths and
+// style attributes. MTA's feed matches all three today. Anything else fails the
+// build, rather than writing a page outside dist/ or styling every line link
+// with whatever the field held (phase 11 review).
+const ROUTE_ID = /^[A-Za-z0-9]+$/;
+const COMPLEX_ID = /^\d+$/;
+const COLOR = /^#[0-9A-Fa-f]{6}$/;
+
+/** The feed's ids and colors that can't safely go into a page's path or style. */
+export function feedProblems({ routeMap, lineIds, complexIds }) {
+    const problems = [];
+    for (const [id, route] of Object.entries(routeMap)) {
+        if (!ROUTE_ID.test(id)) problems.push(`route id ${JSON.stringify(id)}`);
+        for (const key of ['color', 'textColor']) {
+            if (!COLOR.test(route[key])) problems.push(`route ${id} ${key} ${JSON.stringify(route[key])}`);
+        }
+    }
+    for (const id of lineIds) if (!ROUTE_ID.test(id)) problems.push(`line id ${JSON.stringify(id)}`);
+    for (const id of complexIds) if (!COMPLEX_ID.test(id)) problems.push(`complex id ${JSON.stringify(id)}`);
+    return problems;
+}
+
+/**
+ * Where a page's file goes, which must be inside the output folder. Paths come
+ * from feed ids, so this is the last guard before a write.
+ */
+export function pageFile(dist, path) {
+    const root = resolve(dist);
+    const file = resolve(root, `.${path}`, 'index.html');
+    if (!file.startsWith(root + sep)) throw new Error(`${path} would be written outside ${dist}/`);
+    return file;
+}
+
+/**
+ * Whether a built page carries this panel open: there, a place panel, and not
+ * hidden. Reads the class list as words, whatever order the classes are in.
+ */
+export function panelIsOpen(html, panelId) {
+    const classes = new RegExp(`id="${panelId}" class="([^"]*)"`).exec(html)?.[1].trim().split(/\s+/);
+    return Boolean(classes?.includes('place-panel') && !classes.includes('hidden'));
+}
 
 // Replaces a pattern that must be in the html exactly once. A template that has
 // lost one fails the build, rather than shipping pages that are quietly wrong.
@@ -176,6 +219,8 @@ export function buildPages(read) {
     const complexById = new Map(buildStationComplexes(stations, complexOf)
         .filter(c => c.complexId)
         .map(c => [String(c.complexId), c]));
+    const problems = feedProblems({ routeMap, lineIds: Object.keys(lineOrder), complexIds: [...complexById.keys()] });
+    if (problems.length) throw new Error(`the feed has values a page can't use: ${problems.join('; ')}`);
     const stationById = new Map(stations.map(s => [s.id, s]));
     const lookups = {
         complexOf: (id) => complexById.get(String(complexOf.get(id))),
@@ -235,8 +280,9 @@ function main() {
         if (dupes.length) throw new Error(`pages share a ${key}: ${dupes.join('; ')}`);
     }
 
-    for (const page of pages) {
-        const file = join(DIST, page.path, 'index.html');
+    // Every file is checked before the first is written.
+    const files = pages.map(page => [pageFile(DIST, page.path), page]);
+    for (const [file, page] of files) {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, renderPage(template, page));
     }
@@ -251,7 +297,7 @@ function main() {
         + `and the 404 page, and a sitemap of ${pages.length + 1} URLs`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     try {
         main();
     } catch (err) {
