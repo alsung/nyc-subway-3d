@@ -2331,7 +2331,9 @@ gh pr merge <N> --merge --delete-branch
 - A phase branch is merged once, then deleted; the next phase gets a new one.
   The old `phase-6` branch outlived its squash merges and diverged after each.
 - Pushes to `phase-*` run the tests, and Vercel deploys the branch to a fixed
-  preview URL. The preview calls the production API and has no street map
+  preview URL. Once the phase PR is open, each push runs the tests twice (the
+  push run and the pull_request run), each in its own concurrency group so
+  neither cancels the other (#191). The preview calls the production API and has no street map
   (Stadia tiles are limited to localexpress.nyc).
 - Rulesets protect `master` (PRs only, the three test jobs must pass, no force
   pushes or deletion) and `phase-*` (no force pushes).
