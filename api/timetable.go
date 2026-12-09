@@ -49,7 +49,18 @@ type Timetable struct {
 type Pattern struct {
 	RouteID string
 	Stops   []int  // indices into Timetable.Stops
-	Trips   []Trip // sorted by departure from the first stop
+	Trips   []Trip // sorted by departure from the first stop, then trip id
+
+	// Trips split by service id, for earliestTrip. Weekday and weekend trips
+	// share patterns and do overtake each other, so departures at a later stop
+	// are only in order within one service (#199).
+	ByService []ServiceTrips
+}
+
+// The trips of one pattern that belong to one service id.
+type ServiceTrips struct {
+	ServiceID string
+	Trips     []int // indices into Pattern.Trips, in departure order at every stop
 }
 
 // One vehicle running a pattern. Arrivals and Departures are parallel to the
@@ -274,7 +285,14 @@ func buildPatterns(byTrip map[string][]stopTimeRow, tripMeta map[string][2]strin
 
 	patterns := make([]Pattern, 0, len(grouped))
 	for _, p := range grouped {
-		sort.Slice(p.Trips, func(i, j int) bool { return p.Trips[i].Departures[0] < p.Trips[j].Departures[0] })
+		sort.Slice(p.Trips, func(i, j int) bool {
+			a, b := &p.Trips[i], &p.Trips[j]
+			if a.Departures[0] != b.Departures[0] {
+				return a.Departures[0] < b.Departures[0]
+			}
+			return a.TripID < b.TripID
+		})
+		p.ByService = groupByService(p.Trips)
 		patterns = append(patterns, *p)
 	}
 	// Deterministic order, so two loads of the same feed produce the same
@@ -289,6 +307,41 @@ func buildPatterns(byTrip map[string][]stopTimeRow, tripMeta map[string][2]strin
 		return patterns[i].Trips[0].TripID < patterns[j].Trips[0].TripID
 	})
 	return patterns, stops, stopIndex
+}
+
+// groupByService splits a pattern's trips by service id, for earliestTrip's
+// binary search (#199).
+//
+// Each group is ordered by its departures compared stop by stop, so two trips
+// leaving the first stop at the same second still sort the way they run
+// further on. TestFeedTripsDoNotOvertakeWithinAService checks that this order
+// holds at every stop.
+func groupByService(trips []Trip) []ServiceTrips {
+	at := map[string]int{}
+	var groups []ServiceTrips
+	for i := range trips {
+		id := trips[i].ServiceID
+		g, ok := at[id]
+		if !ok {
+			g = len(groups)
+			at[id] = g
+			groups = append(groups, ServiceTrips{ServiceID: id})
+		}
+		groups[g].Trips = append(groups[g].Trips, i)
+	}
+	for _, g := range groups {
+		sort.SliceStable(g.Trips, func(a, b int) bool {
+			da, db := trips[g.Trips[a]].Departures, trips[g.Trips[b]].Departures
+			for s := range da {
+				if da[s] != db[s] {
+					return da[s] < db[s]
+				}
+			}
+			return false
+		})
+	}
+	sort.Slice(groups, func(a, b int) bool { return groups[a].ServiceID < groups[b].ServiceID })
+	return groups
 }
 
 // parseTransfers expands transfers.txt into platform-to-platform footpaths.

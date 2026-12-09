@@ -1744,10 +1744,15 @@ feed: **0 of 20,228 adjacent same-service pairs**.
 
 The same check *across* services reports 3,067 apparent overtakes, because a
 Saturday trip and a weekday trip share a pattern and never run on the same day.
-Trips are filtered by service before the scan for exactly this reason. Nothing in
-the repository watches whether a future feed breaks this — a weekly job asserting
-it would be cheap insurance, since the failure is silent and wrong rather than
-loud.
+So the search runs once per service running that day, and the earliest result
+wins. Until #199 it ran once over all of a pattern's trips and skipped the ones
+not running afterwards. Checked at every departure time and one second after,
+on a Wednesday, Saturday and Sunday of the December 2026 feed, 138,492 of
+3,377,658 lookups returned a train that had already left, a later train than
+the first one catchable, or none. In plans, a 01:07 request from Grand Central
+boarded a 6 train that left at 01:06:30. The weekly feed check
+(`feed-check.yml`) now asserts both halves: no overtaking within a service, and
+every lookup matching a full scan of the pattern.
 
 **Live trip ids share no format with static ones.** Measured at **0% exact
 overlap** across 746 trip updates: the feed writes `070550_N..S34R` where
