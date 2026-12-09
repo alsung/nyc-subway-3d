@@ -2589,6 +2589,25 @@ table.grid tr.click:hover td { background: var(--sunk); }
       ]
     },
     {
+      "file": ".github/workflows/govulncheck.yml",
+      "name": "Go vulnerability check",
+      "triggers": [
+        "push",
+        "pull request",
+        "cron 30 8 * * 1"
+      ],
+      "jobs": [
+        {
+          "id": "govulncheck",
+          "name": "Go vulnerability check",
+          "needs": [],
+          "services": [],
+          "secrets": [],
+          "onlyMaster": false
+        }
+      ]
+    },
+    {
       "file": ".github/workflows/metrics-check.yml",
       "name": "Metrics check",
       "triggers": [
@@ -2826,7 +2845,9 @@ table.grid tr.click:hover td { background: var(--sunk); }
       "metric:timetable_services_active_today": "2026-10-29",
       "mw:bodyLimitMiddleware": "2026-10-29",
       "static:/line-order.json": "2026-11-16",
+      "wfjob:.github/workflows/govulncheck.yml#govulncheck": "2026-12-08",
       "wfjob:.github/workflows/pages.yml#deploy": "2026-10-28",
+      "workflow:.github/workflows/govulncheck.yml": "2026-12-08",
       "workflow:.github/workflows/pages.yml": "2026-10-28"
     },
     "removed": {}

@@ -1,0 +1,46 @@
+# Known vulnerabilities in the API's Go dependencies and in the Go standard
+# library, from Go's own vulnerability database (#195).
+#
+# govulncheck reports only vulnerabilities in code the API actually calls, so a
+# finding here is worth acting on. The fix is usually a `go get` of the version
+# it names, as in #193 (golang-jwt).
+#
+# Deliberately NOT a required check on master: an advisory published overnight
+# would otherwise block every unrelated PR until someone bumps the dependency.
+# It shows red on PRs and in the weekly run instead.
+#
+# check-latest makes setup-go install the newest 1.27 patch, which is what the
+# Fly build gets from golang:1.27-bookworm. Without it the runner's cached Go
+# could be an older patch and report standard-library bugs production doesn't
+# have.
+
+name: Go vulnerability check
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    # Mondays at 08:30 UTC, after the feed invariants run.
+    - cron: "30 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Go vulnerability check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+          # go.sum is in api/, not the repo root where setup-go looks for it.
+          cache-dependency-path: api/go.sum
+      - name: govulncheck
+        working-directory: api
+        # Pinned so the scanner itself doesn't change between runs.
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

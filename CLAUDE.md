@@ -148,6 +148,8 @@ One flat Go `package main`. Files are grouped by area, each with its
     tests against a Postgres service, and the Fly deploy on `master`.
   - `metrics-check.yml`: every 30 min.
   - `feed-check.yml`: MTA feed invariants, weekly.
+  - `govulncheck.yml`: known vulnerabilities in the API's Go code, on PRs,
+    master pushes and weekly. Not a required check.
   - `pages.yml`: publishes the architecture map.
 - `incidents/` holds incident write-ups, from `template.md`.
 - `AGENTS.md` is Codex's instructions. It points here and adds only Codex's
