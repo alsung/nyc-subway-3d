@@ -70,8 +70,8 @@ cd api && TEST_DATABASE_URL='postgres://localexpress:localexpress@localhost:5433
 18. [Phase 9 — User Accounts](#18-phase-9--user-accounts)
 19. [Phase 10 — Security Hardening + Monitoring](#19-phase-10--security-hardening--monitoring)
 20. [Phase 11 — SEO + Shareable URLs](#20-phase-11--seo--shareable-urls)
-21. [Phase 12 — Push Notifications](#21-phase-12--push-notifications)
-22. [Phase 13 — AI Agent Layer](#22-phase-13--ai-agent-layer)
+21. [Phase 12 — Ask in Plain English](#21-phase-12--ask-in-plain-english)
+22. [Phase 13 — Push Notifications and Commute Intelligence](#22-phase-13--push-notifications-and-commute-intelligence)
 23. [Phase 14 — Mobile App](#23-phase-14--mobile-app)
 24. [Phase 15 — Multi-Modal Routing](#24-phase-15--multi-modal-routing)
 25. [Phase 16 — Accessibility Routing](#25-phase-16--accessibility-routing)
@@ -353,15 +353,15 @@ flowchart LR
 | Fly Postgres (Phase 9) | Database | `nyc-subway-db` in `ewr`: users, refresh and verification tokens, saved commutes, feature flags |
 | Google Identity Services (Phase 9) | Auth | Google sign-in button; the API verifies the ID token and issues its own JWT, so there is no third-party auth service |
 | Resend (Phase 9) | Email | Verification and password reset emails |
-| Web Push API (Phase 12) | Notifications | Push notifications for departure alerts and delay warnings via service worker, with no vendor dependency |
-| Claude API (Phase 13) | AI | Tool-use agent layer for natural language transit queries |
+| Claude API (Phase 12) | AI | Tool-use agent layer for natural language transit queries |
+| Web Push API (Phase 13) | Notifications | Push notifications for departure alerts and delay warnings via service worker, with no vendor dependency |
 | GitHub Actions | CI/CD | Pipeline: JS tests → build → deploy frontend → Go tests → deploy backend |
 
 ---
 
 ## 8. Phase Roadmap
 
-As of 2026-12-06, Phases 1–11 are complete. The phase numbers here match the GitHub issues (`P10-x`, `P11-x`, label `phase:11`). Phases 12–16 are planned but have no issues yet.
+As of 2026-12-08, Phases 1–11 are complete. The phase numbers here match the GitHub issues (`P10-x`, `P11-x`, label `phase:11`). Phases 12–16 are planned but have no issues yet. Phases 12 and 13 swapped places on 2026-12-08: asking in plain English doesn't need push, and the proactive commute features moved to the push phase, since a message the rider didn't ask for needs push to reach them.
 
 | Phase | Name | Status | Key deliverable |
 |---|---|---|---|
@@ -377,8 +377,8 @@ As of 2026-12-06, Phases 1–11 are complete. The phase numbers here match the G
 | 9 | User Accounts | Complete | Google sign-in and email/password on our own JWT auth, Postgres on Fly, saved commutes, account settings and deletion, feature flags |
 | 10 | Security Hardening + Monitoring | Complete | Account deletion fixes, Postgres tests in CI, rate limiting, session and input hardening, CSP, alerts for server errors, disk and memory |
 | 11 | SEO + Shareable URLs | Complete | Station and line URLs, pre-rendered station and line pages with a sitemap, real 404s and canonical URLs |
-| 12 | Push Notifications | Planned | Departure reminders, delay alerts scoped to saved routes and commute windows |
-| 13 | AI Agent Layer | Planned | Claude API tool-use agent; natural language trip queries, proactive commute intelligence (Pro) |
+| 12 | Ask in Plain English | Planned | Claude API tool-use agent; trip and service questions asked in plain English, answered from live arrivals, alerts and the trip planner |
+| 13 | Push Notifications + Commute Intelligence | Planned | Departure reminders, delay alerts and proactive commute suggestions scoped to saved routes and commute windows (Pro) |
 | 14 | Mobile App | Planned | Native shell over the web app; homescreen presence, push notification support, offline schedules |
 | 15 | Multi-Modal Routing | Planned | Citibike, bus, and walking legs in the trip planner; street-level routing for first/last mile |
 | 16 | Accessibility Routing | Planned | Elevator-aware step-free directions; real-time elevator outage integration |
@@ -1878,7 +1878,7 @@ Introduce persistent, server-side user identity. Users sign in to save commutes,
 | #93 P9-5 | #102, #103 | Saved commutes, backend and UI |
 | #94 P9-6 | #108, #109 | Account settings: display name, password change, account deletion |
 
-The scope below is the original plan. What shipped differs in two places: saved commutes are capped at 20 per user for everyone while every feature is free, and notification preferences, default zoom and preferred direction wait for Phase 12 and Pro.
+The scope below is the original plan. What shipped differs in two places: saved commutes are capped at 20 per user for everyone while every feature is free, and notification preferences, default zoom and preferred direction wait for Phase 13 and Pro.
 
 ### Scope
 - OAuth sign-in (Google as the initial provider)
@@ -1972,37 +1972,7 @@ A station page shows the same text a visitor sees on the map. The panel sits on 
 
 ---
 
-## 21. Phase 12 — Push Notifications
-
-### Goal
-Alert users before their train arrives and when their commute is disrupted, even when the app is not open in the foreground. Smart notifications — filtered, timed, and contextualized to the rider's saved routes — are a core Pro feature.
-
-### Scope
-- Push notifications via service worker (web) and native push (mobile, Phase 14)
-- Notification types: departure reminder ("Your 6 train leaves 14th St in 3 min"), delay alert ("Your A train is running 12 min late")
-- User sets notification preferences per saved commute: alert window (e.g., 5/10/15 min before scheduled departure), delay threshold
-- The API server schedules notification dispatch based on GTFS-RT data
-- Free users see alerts in-app; Pro users get push notifications before they leave
-
-### Key Implementation Notes
-
-#### Notification dispatch
-A scheduled job on the API server (every refresh cycle) checks:
-1. For each Pro user with notifications enabled, load their saved commutes
-2. For each commute, check GTFS-RT arrivals at the origin station
-3. If next arrival is within the user's alert window, send push notification
-4. Deduplicate: track `{ tripId, notifiedAt }` to avoid repeat alerts for the same trip
-
-#### Delay alerting
-Compare current `TripUpdate.arrival.delay` against the user's delay threshold. If threshold exceeded for a trip on the user's commute route, dispatch a delay alert notification.
-
-### Open questions
-- ~~Push delivery: Web Push API (no vendor dependency) vs. FCM (better reliability, adds Google dependency).~~ Decided: Web Push API, the same no-vendor choice as the auth stack. Mobile native push requires APNs for iOS regardless.
-- Notification frequency capping: riders don't want 10 alerts on a bad morning. Need a per-commute cooldown or digest mode.
-
----
-
-## 22. Phase 13 — AI Agent Layer
+## 21. Phase 12 — Ask in Plain English
 
 ### Goal
 Add a natural language interface powered by Claude API tool use. Users can ask questions like "What's the fastest way from Astoria to the West Village right now?" and receive a reasoned, real-time answer that accounts for live arrivals, service alerts, and the user's saved commutes. This is the headline Pro feature — expensive to run (LLM inference per query), clearly premium, and genuinely useful.
@@ -2012,9 +1982,7 @@ Add a natural language interface powered by Claude API tool use. Users can ask q
 - Tool definitions that expose the app's data layer to the model
 - Chat input UI accessible from the main map view
 - Agent response displays reasoning and highlights the recommended route on the map
-- Proactive commute intelligence (Pro): "Your usual 8:42am 4 train is running 8 minutes late — you have time for coffee"
-- Context-aware suggestions: "Take the express, it's running ahead of schedule"
-- Proactive rerouting when delays hit a saved route
+- Answers only what the rider asks. Messages the rider didn't ask for (late-train warnings, reroutes) need push and belong to Phase 13
 
 ### Tool Definitions
 
@@ -2074,6 +2042,40 @@ User query → Claude API (tool use)
 ```
 
 The `highlight_route` tool is the bridge between the AI layer and the map: Claude decides which route to show, and the tool call triggers the existing map highlight function.
+
+---
+
+## 22. Phase 13 — Push Notifications and Commute Intelligence
+
+### Goal
+Alert users before their train arrives and when their commute is disrupted, even when the app is not open in the foreground. Smart notifications — filtered, timed, and contextualized to the rider's saved routes — are a core Pro feature. This phase also carries the proactive commute intelligence planned with the agent: it reuses Phase 12's tools to tell the rider about their commute before they ask.
+
+### Scope
+- Push notifications via service worker (web) and native push (mobile, Phase 14)
+- Notification types: departure reminder ("Your 6 train leaves 14th St in 3 min"), delay alert ("Your A train is running 12 min late")
+- User sets notification preferences per saved commute: alert window (e.g., 5/10/15 min before scheduled departure), delay threshold
+- The API server schedules notification dispatch based on GTFS-RT data
+- Free users see alerts in-app; Pro users get push notifications before they leave
+- Proactive commute intelligence (Pro): "Your usual 8:42am 4 train is running 8 minutes late — you have time for coffee"
+- Context-aware suggestions: "Take the express, it's running ahead of schedule"
+- Proactive rerouting when delays hit a saved route
+- The proactive messages reuse Phase 12's `get_arrivals`, `plan_route` and `get_service_status` tools to word the alert and suggest the alternative
+
+### Key Implementation Notes
+
+#### Notification dispatch
+A scheduled job on the API server (every refresh cycle) checks:
+1. For each Pro user with notifications enabled, load their saved commutes
+2. For each commute, check GTFS-RT arrivals at the origin station
+3. If next arrival is within the user's alert window, send push notification
+4. Deduplicate: track `{ tripId, notifiedAt }` to avoid repeat alerts for the same trip
+
+#### Delay alerting
+Compare current `TripUpdate.arrival.delay` against the user's delay threshold. If threshold exceeded for a trip on the user's commute route, dispatch a delay alert notification.
+
+### Open questions
+- ~~Push delivery: Web Push API (no vendor dependency) vs. FCM (better reliability, adds Google dependency).~~ Decided: Web Push API, the same no-vendor choice as the auth stack. Mobile native push requires APNs for iOS regardless.
+- Notification frequency capping: riders don't want 10 alerts on a bad morning. Need a per-commute cooldown or digest mode.
 
 ---
 

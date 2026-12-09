@@ -9,9 +9,9 @@ Accounts save commutes. Every station and line also has a pre-built page for
 search engines.
 
 `README.md` is the product design doc: architecture, stack, every phase's
-decisions and the roadmap (Phase 12 push, 13 AI agent, 14 mobile app, 15
-multi-modal, 16 accessibility). It runs past 2,400 lines, so read the section
-you need from its table of contents.
+decisions and the roadmap (Phase 12 asking in plain English, 13 push and
+commute alerts, 14 mobile app, 15 multi-modal, 16 accessibility). It runs past
+2,400 lines, so read the section you need from its table of contents.
 
 One repo, two deployables:
 
