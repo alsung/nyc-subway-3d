@@ -51,8 +51,9 @@ func loadRealTimetable(t *testing.T) *Timetable {
 //
 // The comparison has to be *within a service*. Across services the same feed
 // shows 3,067 apparent overtakes, because a Saturday trip and a weekday trip
-// share a pattern and never run on the same day — which is exactly why
-// earliestTrip filters by service before searching.
+// share a pattern and never run on the same day. That is why earliestTrip
+// searches each service's trips separately (#199); until #199 it searched all
+// of them at once and boarded trains that had already left.
 func TestFeedTripsDoNotOvertakeWithinAService(t *testing.T) {
 	tt := loadRealTimetable(t)
 
@@ -97,6 +98,79 @@ func TestFeedTripsDoNotOvertakeWithinAService(t *testing.T) {
 	}
 	if violations > 0 {
 		t.Errorf("%d trip pairs overtake within a service; earliestTrip's binary search is no longer sound", violations)
+		for _, e := range examples {
+			t.Errorf("   %s", e)
+		}
+	}
+}
+
+// TestFeedEarliestTripMatchesScan checks every boarding lookup against a full
+// scan of the pattern's trips (#199).
+//
+// For each pattern, stop and running trip on the coming Wednesday, Saturday
+// and Sunday, it asks for the next train at that trip's departure and one
+// second after it. Those are the moments a lookup can go wrong, so it is
+// exhaustive where it matters without trying every second of the day.
+func TestFeedEarliestTripMatchesScan(t *testing.T) {
+	tt := loadRealTimetable(t)
+
+	var days []serviceDay
+	d := time.Now().In(feedLocation())
+	for len(days) < 3 {
+		if wd := d.Weekday(); wd == time.Wednesday || wd == time.Saturday || wd == time.Sunday {
+			days = append(days, serviceDay{date: d.Format("20060102"), weekday: int(wd)})
+		}
+		d = d.AddDate(0, 0, 1)
+	}
+
+	checks, misses := 0, 0
+	var examples []string
+	for _, day := range days {
+		for pi := range tt.Patterns {
+			trips := tt.Patterns[pi].Trips
+			running := make([]bool, len(trips))
+			for i := range trips {
+				running[i] = tt.serviceRuns(trips[i].ServiceID, day.date, day.weekday)
+			}
+			for si := range tt.Patterns[pi].Stops {
+				for _, base := range trips {
+					for _, after := range []int32{base.Departures[si], base.Departures[si] + 1} {
+						checks++
+						want := int32(-1)
+						for i := range trips {
+							if dep := trips[i].Departures[si]; running[i] && dep >= after && (want < 0 || dep < want) {
+								want = dep
+							}
+						}
+						got := int32(-1)
+						if i := tt.earliestTrip(pi, si, after, day); i >= 0 {
+							got = trips[i].Departures[si]
+						}
+						if got != want {
+							misses++
+							if len(examples) < 5 {
+								show := func(s int32) string {
+									if s < 0 {
+										return "none"
+									}
+									return hhmmss(s)
+								}
+								examples = append(examples, fmt.Sprintf("route %s on %s at stop %d, ready %s: want %s, got %s",
+									tt.Patterns[pi].RouteID, day.date, si, hhmmss(after), show(want), show(got)))
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	t.Logf("checked %d lookups on %v", checks, days)
+	if checks == 0 {
+		t.Fatal("no lookups checked — the timetable looks empty")
+	}
+	if misses > 0 {
+		t.Errorf("%d lookups return a different train than a full scan", misses)
 		for _, e := range examples {
 			t.Errorf("   %s", e)
 		}

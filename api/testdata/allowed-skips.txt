@@ -5,6 +5,7 @@
 # Need GTFS_DIR, an extracted MTA static feed. feed-check.yml runs TestFeed*
 # weekly; the other three run nowhere in CI.
 TestFeedTripsDoNotOvertakeWithinAService
+TestFeedEarliestTripMatchesScan
 TestFeedShapeHasNotCollapsed
 TestFeedStillRunsPastMidnight
 TestFeedStillRoutesReferenceJourneys
