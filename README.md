@@ -1754,6 +1754,13 @@ boarded a 6 train that left at 01:06:30. The weekly feed check
 (`feed-check.yml`) now asserts both halves: no overtaking within a service, and
 every lookup matching a full scan of the pattern.
 
+Taking the earliest departure across services is only the fastest train if
+services that run on the same day don't overtake each other either. The regular
+feed never runs two services on one day, so that holds trivially, and the feed
+check fails if it stops holding. The supplemented feed (#130) runs several at
+once, and in December 2026 one L train passed another during a 60-second dwell
+at Union Square.
+
 **Live trip ids share no format with static ones.** Measured at **0% exact
 overlap** across 746 trip updates: the feed writes `070550_N..S34R` where
 `trips.txt` writes `BSP26GEN-R097-Weekday-00_070200_R..S71R`. A suffix join

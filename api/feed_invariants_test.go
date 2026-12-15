@@ -49,6 +49,10 @@ func loadRealTimetable(t *testing.T) *Timetable {
 //
 // Measured when this was written: 0 violations across 20,228 adjacent pairs.
 //
+// It walks Pattern.ByService, the order earliestTrip's search relies on, so
+// trips leaving the first stop at the same second are checked as the search
+// sees them.
+//
 // The comparison has to be *within a service*. Across services the same feed
 // shows 3,067 apparent overtakes, because a Saturday trip and a weekday trip
 // share a pattern and never run on the same day. That is why earliestTrip
@@ -62,16 +66,8 @@ func TestFeedTripsDoNotOvertakeWithinAService(t *testing.T) {
 
 	for pi := range tt.Patterns {
 		p := &tt.Patterns[pi]
-
-		byService := map[string][]int{}
-		for i := range p.Trips {
-			byService[p.Trips[i].ServiceID] = append(byService[p.Trips[i].ServiceID], i)
-		}
-
-		for service, idxs := range byService {
-			sort.Slice(idxs, func(a, b int) bool {
-				return p.Trips[idxs[a]].Departures[0] < p.Trips[idxs[b]].Departures[0]
-			})
+		for _, g := range p.ByService {
+			service, idxs := g.ServiceID, g.Trips
 			for k := 0; k+1 < len(idxs); k++ {
 				earlier, later := &p.Trips[idxs[k]], &p.Trips[idxs[k+1]]
 				pairs++
@@ -104,6 +100,82 @@ func TestFeedTripsDoNotOvertakeWithinAService(t *testing.T) {
 	}
 }
 
+// TestFeedServicesRunningTogetherDoNotOvertake covers what the test above
+// leaves out: two services that run on the same day. earliestTrip boards the
+// first departure across them, which is only the fastest train if their trips
+// don't overtake each other either.
+//
+// For each of the next 60 days and each pattern, it orders that day's running
+// trips stop by stop and checks that no trip leaves or arrives anywhere before
+// the one ahead of it. Each set of services is checked once.
+func TestFeedServicesRunningTogetherDoNotOvertake(t *testing.T) {
+	tt := loadRealTimetable(t)
+
+	seen := map[string]bool{}
+	sets, pairs, violations := 0, 0, 0
+	var examples []string
+	d := time.Now().In(feedLocation())
+	for n := 0; n < 60; n, d = n+1, d.AddDate(0, 0, 1) {
+		date, weekday := d.Format("20060102"), int(d.Weekday())
+		for pi := range tt.Patterns {
+			p := &tt.Patterns[pi]
+			var services []string
+			for _, g := range p.ByService {
+				if tt.serviceRuns(g.ServiceID, date, weekday) {
+					services = append(services, g.ServiceID)
+				}
+			}
+			key := fmt.Sprint(pi, services)
+			if len(services) < 2 || seen[key] {
+				continue
+			}
+			seen[key] = true
+			sets++
+
+			var idxs []int
+			for _, g := range p.ByService {
+				if tt.serviceRuns(g.ServiceID, date, weekday) {
+					idxs = append(idxs, g.Trips...)
+				}
+			}
+			sort.SliceStable(idxs, func(a, b int) bool {
+				da, db := p.Trips[idxs[a]].Departures, p.Trips[idxs[b]].Departures
+				for s := range da {
+					if da[s] != db[s] {
+						return da[s] < db[s]
+					}
+				}
+				return false
+			})
+			for k := 0; k+1 < len(idxs); k++ {
+				earlier, later := &p.Trips[idxs[k]], &p.Trips[idxs[k+1]]
+				pairs++
+				for s := range earlier.Departures {
+					if later.Departures[s] < earlier.Departures[s] || later.Arrivals[s] < earlier.Arrivals[s] {
+						violations++
+						if len(examples) < 5 {
+							examples = append(examples, fmt.Sprintf(
+								"route %s on %s stop %d: %s (%s) arrives %s and leaves %s, then %s (%s) arrives %s and leaves %s",
+								p.RouteID, date, s,
+								earlier.TripID, earlier.ServiceID, hhmmss(earlier.Arrivals[s]), hhmmss(earlier.Departures[s]),
+								later.TripID, later.ServiceID, hhmmss(later.Arrivals[s]), hhmmss(later.Departures[s])))
+						}
+						break
+					}
+				}
+			}
+		}
+	}
+
+	t.Logf("checked %d adjacent pairs in %d pattern and service sets running together over 60 days", pairs, sets)
+	if violations > 0 {
+		t.Errorf("%d trip pairs from services running on the same day overtake; earliestTrip can board a slower train", violations)
+		for _, e := range examples {
+			t.Errorf("   %s", e)
+		}
+	}
+}
+
 // TestFeedEarliestTripMatchesScan checks every boarding lookup against a full
 // scan of the pattern's trips (#199).
 //
@@ -125,7 +197,20 @@ func TestFeedEarliestTripMatchesScan(t *testing.T) {
 
 	checks, misses := 0, 0
 	var examples []string
+	miss := func(format string, args ...any) {
+		misses++
+		if len(examples) < 5 {
+			examples = append(examples, fmt.Sprintf(format, args...))
+		}
+	}
+	show := func(s int32) string {
+		if s < 0 {
+			return "none"
+		}
+		return hhmmss(s)
+	}
 	for _, day := range days {
+		catchable := 0
 		for pi := range tt.Patterns {
 			trips := tt.Patterns[pi].Trips
 			running := make([]bool, len(trips))
@@ -142,26 +227,29 @@ func TestFeedEarliestTripMatchesScan(t *testing.T) {
 								want = dep
 							}
 						}
+						if want >= 0 {
+							catchable++
+						}
 						got := int32(-1)
-						if i := tt.earliestTrip(pi, si, after, day); i >= 0 {
+						i := tt.earliestTrip(pi, si, after, day)
+						if i >= 0 {
 							got = trips[i].Departures[si]
 						}
-						if got != want {
-							misses++
-							if len(examples) < 5 {
-								show := func(s int32) string {
-									if s < 0 {
-										return "none"
-									}
-									return hhmmss(s)
-								}
-								examples = append(examples, fmt.Sprintf("route %s on %s at stop %d, ready %s: want %s, got %s",
-									tt.Patterns[pi].RouteID, day.date, si, hhmmss(after), show(want), show(got)))
-							}
+						switch {
+						case i >= 0 && !running[i]:
+							miss("route %s on %s at stop %d, ready %s: got %s, whose service %s does not run that day",
+								tt.Patterns[pi].RouteID, day.date, si, hhmmss(after), trips[i].TripID, trips[i].ServiceID)
+						case got != want:
+							miss("route %s on %s at stop %d, ready %s: want %s, got %s",
+								tt.Patterns[pi].RouteID, day.date, si, hhmmss(after), show(want), show(got))
 						}
 					}
 				}
 			}
+		}
+		// An expired feed runs nothing, and every lookup would pass as none == none.
+		if catchable == 0 {
+			t.Errorf("no lookup on %s finds a train; the feed may not cover that day", day.date)
 		}
 	}
 

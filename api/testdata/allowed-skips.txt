@@ -6,6 +6,7 @@
 # weekly; the other three run nowhere in CI.
 TestFeedTripsDoNotOvertakeWithinAService
 TestFeedEarliestTripMatchesScan
+TestFeedServicesRunningTogetherDoNotOvertake
 TestFeedShapeHasNotCollapsed
 TestFeedStillRunsPastMidnight
 TestFeedStillRoutesReferenceJourneys
