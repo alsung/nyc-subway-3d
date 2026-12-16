@@ -139,6 +139,9 @@ One flat Go `package main`. Files are grouped by area, each with its
 ### Everything else
 
 - `tests/unit/` has one test file per module, and `tests/fixtures/` their data.
+- `docs/phase-12-plan.md` is the engineering plan for Phase 12 (README §21):
+  the agent's shape, budgets and failure handling, evals and tickets. Read it
+  before starting that phase.
 - `docs/architecture.{json,html}` are generated. Don't edit them by hand.
   `pages.yml` publishes the HTML to GitHub Pages.
 - `vercel.json`: the CSP and security headers, rewrites for `/verify` and

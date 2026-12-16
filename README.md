@@ -2043,6 +2043,9 @@ User query → Claude API (tool use)
 
 The `highlight_route` tool is the bridge between the AI layer and the map: Claude decides which route to show, and the tool call triggers the existing map highlight function.
 
+### Engineering plan
+[`docs/phase-12-plan.md`](docs/phase-12-plan.md) has the detailed plan: the agent's shape, budgets and failure handling, the eval set and CI gate, observability, the model decision for the write-up, and proposed tickets.
+
 ---
 
 ## 22. Phase 13 — Push Notifications and Commute Intelligence
