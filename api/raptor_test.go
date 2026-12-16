@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -167,6 +168,68 @@ func TestEarliestTripSkipsTripsNotRunningToday(t *testing.T) {
 	if got := tt.earliestTrip(0, 0, 0, wed); got < 0 {
 		t.Error("expected a catchable trip on a Wednesday")
 	}
+}
+
+// A three-stop pattern A>B>C whose weekday and Saturday trips overtake each
+// other, as they do in MTA's feed (#199). Rows are trip, service, then the
+// times at A, B and C.
+func crossServiceTimetable(t *testing.T, rows [][5]string) *Timetable {
+	t.Helper()
+	st := "trip_id,stop_id,stop_sequence,arrival_time,departure_time\n"
+	trips := "route_id,trip_id,service_id\n"
+	for _, r := range rows {
+		for i, stop := range []string{"A", "B", "C"} {
+			st += fmt.Sprintf("%s,%s,%d,%s,%s\n", r[0], stop, i+1, r[2+i], r[2+i])
+		}
+		trips += "X," + r[0] + "," + r[1] + "\n"
+	}
+	cal := "service_id,sunday,monday,tuesday,wednesday,thursday,friday,saturday,start_date,end_date\n" +
+		"Weekday,0,1,1,1,1,1,0,20260101,20261231\n" +
+		"Saturday,0,0,0,0,0,0,1,20260101,20261231\n"
+	tt, err := BuildTimetable([]byte(st), []byte(trips), []byte("from_stop_id,to_stop_id\n"), []byte(cal), nil)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	return tt
+}
+
+func TestEarliestTripAcrossServices(t *testing.T) {
+	wed := serviceDay{date: "20260909", weekday: 3}
+	b := 1 // B's position in the pattern
+
+	t.Run("does not skip a train it can catch", func(t *testing.T) {
+		// By departure from A: w1, s1, w2. At B they leave 10:10, 10:05, 10:20.
+		tt := crossServiceTimetable(t, [][5]string{
+			{"w1", "Weekday", "10:00:00", "10:10:00", "10:15:00"},
+			{"s1", "Saturday", "10:01:00", "10:05:00", "10:09:00"},
+			{"w2", "Weekday", "10:02:00", "10:20:00", "10:25:00"},
+		})
+		got := tt.earliestTrip(0, b, 10*3600+8*60, wed)
+		if got < 0 || tt.Patterns[0].Trips[got].TripID != "w1" {
+			t.Errorf("at B after 10:08 on a Wednesday want w1 (10:10), got index %d", got)
+		}
+	})
+
+	t.Run("does not board a train that already left", func(t *testing.T) {
+		// By departure from A: w1, s1, w2. At B they leave 10:00, 10:20, 10:05,
+		// so no weekday train leaves B after 10:08.
+		tt := crossServiceTimetable(t, [][5]string{
+			{"w1", "Weekday", "09:50:00", "10:00:00", "10:05:00"},
+			{"s1", "Saturday", "09:55:00", "10:20:00", "10:30:00"},
+			{"w2", "Weekday", "09:58:00", "10:05:00", "10:10:00"},
+		})
+		if got := tt.earliestTrip(0, b, 10*3600+8*60, wed); got != -1 {
+			t.Errorf("at B after 10:08 on a Wednesday want no train, got %s", tt.Patterns[0].Trips[got].TripID)
+		}
+		js := tt.Plan(PlanRequest{From: []string{"B"}, To: []string{"C"}, DepartAt: at("10:08")})
+		for _, j := range js {
+			for _, l := range j.Legs {
+				if !l.IsTransfer && l.DepartSecs < 10*3600+8*60 {
+					t.Errorf("plan boards %s at %s, before the 10:08 request", l.RouteID, hhmmss(l.DepartSecs))
+				}
+			}
+		}
+	})
 }
 
 func TestStopPatternsIndex(t *testing.T) {
