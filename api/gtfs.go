@@ -44,40 +44,53 @@ var (
 	timetable *Timetable
 )
 
-// parseGTFSZip extracts the wanted GTFS files from a raw ZIP archive.
+// streamedGTFSFile is the routing file openGTFSZip leaves in the archive, so
+// the timetable build reads it as a stream instead of holding all 36 MB (#130).
+const streamedGTFSFile = "stop_times.txt"
+
+// openGTFSZip extracts the wanted GTFS files from a raw ZIP archive, except
+// stop_times.txt, which it returns unopened for BuildTimetableFrom to stream.
 // It is pure (no network, no globals) so it can be unit-tested directly.
 // Returns an error if any wanted file is absent from the archive.
-func parseGTFSZip(raw []byte) (map[string][]byte, error) {
+func openGTFSZip(raw []byte) (map[string][]byte, *zip.File, error) {
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return nil, fmt.Errorf("open zip: %w", err)
+		return nil, nil, fmt.Errorf("open zip: %w", err)
 	}
 
 	out := map[string][]byte{}
+	var stopTimes *zip.File
 	for _, f := range zr.File {
 		if !wantedGTFSFile(f.Name) {
 			continue
 		}
+		if f.Name == streamedGTFSFile {
+			stopTimes = f
+			continue
+		}
 		rc, err := f.Open()
 		if err != nil {
-			return nil, fmt.Errorf("open %s in zip: %w", f.Name, err)
+			return nil, nil, fmt.Errorf("open %s in zip: %w", f.Name, err)
 		}
 		contents, err := io.ReadAll(rc)
 		rc.Close()
 		if err != nil {
-			return nil, fmt.Errorf("read %s in zip: %w", f.Name, err)
+			return nil, nil, fmt.Errorf("read %s in zip: %w", f.Name, err)
 		}
 		out[f.Name] = contents
 	}
 
 	for _, set := range []map[string]bool{servedGTFSFiles, routingGTFSFiles} {
 		for name := range set {
-			if _, ok := out[name]; !ok {
-				return nil, fmt.Errorf("gtfs zip missing required file %q", name)
+			if _, ok := out[name]; !ok && name != streamedGTFSFile {
+				return nil, nil, fmt.Errorf("gtfs zip missing required file %q", name)
 			}
 		}
 	}
-	return out, nil
+	if stopTimes == nil {
+		return nil, nil, fmt.Errorf("gtfs zip missing required file %q", streamedGTFSFile)
+	}
+	return out, stopTimes, nil
 }
 
 // loadGTFSStatic downloads the MTA GTFS static ZIP and populates the in-memory
@@ -105,24 +118,25 @@ func loadGTFSStatic() error {
 	}
 	rawBytes := len(raw)
 
-	files, err := parseGTFSZip(raw)
+	files, stopTimes, err := openGTFSZip(raw)
 	if err != nil {
 		return err
 	}
 
-	// The 43 MB of ZIP bytes are dead once the members are extracted, and the
-	// timetable build below peaks near 90 MB on its own. Dropping the reference
-	// first lets the collector reclaim them during that peak rather than after
-	// it, which is the difference that matters on a 512 MB machine.
-	raw = nil
-
-	// Build the timetable, then drop the routing files. Splitting the map is
-	// the whole point: everything left in `served` is what /gtfs/* hands out.
+	// Build the timetable, streaming stop_times.txt out of the ZIP, then drop
+	// the routing files. The compressed ZIP stays alive until the build ends,
+	// which costs far less than the 36 MB file it stands in for. Splitting the
+	// map is the whole point: everything left in `served` is what /gtfs/*
+	// hands out.
 	start := time.Now()
-	tt, err := BuildTimetable(
-		files["stop_times.txt"], files["trips.txt"],
-		files["transfers.txt"], files["calendar.txt"], files["calendar_dates.txt"],
+	rc, err := stopTimes.Open()
+	if err != nil {
+		return fmt.Errorf("open %s in zip: %w", streamedGTFSFile, err)
+	}
+	tt, err := BuildTimetableFrom(rc,
+		files["trips.txt"], files["transfers.txt"], files["calendar.txt"], files["calendar_dates.txt"],
 	)
+	rc.Close()
 	if err != nil {
 		return fmt.Errorf("build timetable: %w", err)
 	}

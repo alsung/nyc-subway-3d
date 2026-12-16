@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -128,14 +130,13 @@ func columns(header []string) map[string]int {
 }
 
 func newReader(b []byte) *csv.Reader {
-	r := csv.NewReader(strings.NewReader(string(b)))
+	r := csv.NewReader(bytes.NewReader(b))
 	r.ReuseRecord = true // 565,093 rows; one allocation per row is 565,093 too many
 	r.FieldsPerRecord = -1
 	return r
 }
 
 type stopTimeRow struct {
-	tripID    string
 	stopID    string
 	seq       int
 	arrival   int32
@@ -143,8 +144,15 @@ type stopTimeRow struct {
 }
 
 // parseStopTimes reads stop_times.txt into per-trip stop sequences.
-func parseStopTimes(raw []byte) (map[string][]stopTimeRow, error) {
-	r := newReader(raw)
+//
+// It reads a stream so the 36 MB file never sits in memory whole (#130). With
+// ReuseRecord every field of a row shares one string, so keeping a field as it
+// is would pin the whole line: stop ids and trip ids are copied once and
+// interned instead.
+func parseStopTimes(src io.Reader) (map[string][]stopTimeRow, error) {
+	r := csv.NewReader(bufio.NewReaderSize(src, 1<<16))
+	r.ReuseRecord = true
+	r.FieldsPerRecord = -1
 	head, err := r.Read()
 	if err != nil {
 		return nil, fmt.Errorf("stop_times header: %w", err)
@@ -155,7 +163,11 @@ func parseStopTimes(raw []byte) (map[string][]stopTimeRow, error) {
 			return nil, fmt.Errorf("stop_times missing column %q", need)
 		}
 	}
+	ti, si, qi, ai, di := c["trip_id"], c["stop_id"], c["stop_sequence"], c["arrival_time"], c["departure_time"]
+	width := max(ti, si, qi, ai, di) + 1
 
+	stopIDs := map[string]string{}
+	tripIDs := make(map[string]string, 21000)
 	byTrip := make(map[string][]stopTimeRow, 21000)
 	for {
 		rec, err := r.Read()
@@ -165,21 +177,25 @@ func parseStopTimes(raw []byte) (map[string][]stopTimeRow, error) {
 		if err != nil {
 			return nil, fmt.Errorf("stop_times row: %w", err)
 		}
-		seq, err := strconv.Atoi(strings.TrimSpace(rec[c["stop_sequence"]]))
+		if len(rec) < width {
+			line, _ := r.FieldPos(0)
+			return nil, fmt.Errorf("stop_times line %d has %d fields, want at least %d", line, len(rec), width)
+		}
+		seq, err := strconv.Atoi(strings.TrimSpace(rec[qi]))
 		if err != nil {
 			return nil, fmt.Errorf("stop_times stop_sequence: %w", err)
 		}
-		arr, err := parseGTFSTime(rec[c["arrival_time"]])
+		arr, err := parseGTFSTime(rec[ai])
 		if err != nil {
 			return nil, fmt.Errorf("stop_times arrival_time: %w", err)
 		}
-		dep, err := parseGTFSTime(rec[c["departure_time"]])
+		dep, err := parseGTFSTime(rec[di])
 		if err != nil {
 			return nil, fmt.Errorf("stop_times departure_time: %w", err)
 		}
-		tripID := rec[c["trip_id"]]
+		tripID := intern(tripIDs, rec[ti])
 		byTrip[tripID] = append(byTrip[tripID], stopTimeRow{
-			tripID: tripID, stopID: rec[c["stop_id"]], seq: seq, arrival: arr, departure: dep,
+			stopID: intern(stopIDs, rec[si]), seq: seq, arrival: arr, departure: dep,
 		})
 	}
 
@@ -187,6 +203,19 @@ func parseStopTimes(raw []byte) (map[string][]stopTimeRow, error) {
 		sort.Slice(rows, func(i, j int) bool { return rows[i].seq < rows[j].seq })
 	}
 	return byTrip, nil
+}
+
+// intern returns the copy of s held in seen, making one on first sight, so
+// every row of a trip or stop shares one small string instead of its line.
+// Map keys go through it too: assigning to an existing string key replaces the
+// stored key with the new one.
+func intern(seen map[string]string, s string) string {
+	if v, ok := seen[s]; ok {
+		return v
+	}
+	v := strings.Clone(s)
+	seen[v] = v
+	return v
 }
 
 // parseTrips reads trips.txt into trip id -> (route id, service id).
@@ -506,6 +535,13 @@ func firstServiceDate(services map[string]Service) string {
 // Pure: it takes bytes and returns data, touching no globals and no network, so
 // the whole thing is testable without a feed.
 func BuildTimetable(stopTimes, trips, transfers, calendar, calendarDates []byte) (*Timetable, error) {
+	return BuildTimetableFrom(bytes.NewReader(stopTimes), trips, transfers, calendar, calendarDates)
+}
+
+// BuildTimetableFrom is BuildTimetable reading stop_times.txt as a stream. The
+// API passes the file straight out of the feed's ZIP, so its 36 MB are never
+// held at once (#130).
+func BuildTimetableFrom(stopTimes io.Reader, trips, transfers, calendar, calendarDates []byte) (*Timetable, error) {
 	byTrip, err := parseStopTimes(stopTimes)
 	if err != nil {
 		return nil, err
