@@ -53,14 +53,20 @@ jobs:
           unzip -o -q /tmp/gtfs.zip -d /tmp/gtfs
           ls -la /tmp/gtfs
 
+      # shell: bash is not redundant. Without it GitHub runs `bash -e`, which
+      # has no pipefail, so the pipe into tee passes the step even when a test
+      # fails, and the issue step below never runs. metrics-check.yml had the
+      # same bug (#137).
       - name: Check static feed invariants
         id: check
+        shell: bash
         run: cd api && GTFS_DIR=/tmp/gtfs go test -count=1 -run TestFeed -v ./... 2>&1 | tee /tmp/feed-check.log
 
       # always(), so a static-feed failure does not hide a real-time one. They
       # are independent data sources and either can change on its own.
       - name: Check real-time feed invariants
         if: always()
+        shell: bash
         run: cd api && RT_LIVE=1 go test -count=1 -run TestRTFeed -v ./... 2>&1 | tee /tmp/rt-check.log
 
       # A red scheduled run is invisible unless someone happens to look, which

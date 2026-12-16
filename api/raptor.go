@@ -114,29 +114,36 @@ func secondsSinceMidnight(at time.Time) int32 {
 	return int32(at.Hour()*3600 + at.Minute()*60 + at.Second())
 }
 
-// earliestTrip finds the first trip of a pattern that departs stop `index` at or
-// after `after`, among trips whose service runs on `day`.
+// earliestTrip finds the trip of a pattern that departs stop `index` soonest at
+// or after `after`, among trips whose service runs on `day`. Returns its index
+// in the pattern's Trips, or -1 when nothing is catchable.
 //
-// Binary search over departures at that stop, which is valid because trips do
-// not overtake within a service. Returns -1 when nothing is catchable.
+// It binary-searches each running service's trips separately. Trips do not
+// overtake within a service, but a weekday and a weekend trip on one pattern
+// do, so one search across every trip could land on a train that had already
+// left or skip the one to board (#199). Equal departures go to the lower index,
+// so a plan comes out the same every time.
 func (t *Timetable) earliestTrip(pattern int, index int, after int32, day serviceDay) int {
-	trips := t.Patterns[pattern].Trips
-
-	// Trips are sorted by departure from the first stop; with no overtaking that
-	// order holds at every stop, so the search is over this stop's departures.
-	lo := sort.Search(len(trips), func(i int) bool {
-		return trips[i].Departures[index]+day.offset >= after
-	})
-
-	// Walk forward past trips that do not run today. The feed carries 7 service
-	// ids, so this rarely advances far.
-	for i := lo; i < len(trips); i++ {
-		if !t.serviceRuns(trips[i].ServiceID, day.date, day.weekday) {
+	p := &t.Patterns[pattern]
+	best := -1
+	var bestDep int32
+	for _, g := range p.ByService {
+		if !t.serviceRuns(g.ServiceID, day.date, day.weekday) {
 			continue
 		}
-		return i
+		j := sort.Search(len(g.Trips), func(k int) bool {
+			return p.Trips[g.Trips[k]].Departures[index]+day.offset >= after
+		})
+		if j == len(g.Trips) {
+			continue
+		}
+		i := g.Trips[j]
+		dep := p.Trips[i].Departures[index]
+		if best < 0 || dep < bestDep || (dep == bestDep && i < best) {
+			best, bestDep = i, dep
+		}
 	}
-	return -1
+	return best
 }
 
 // Plan runs RAPTOR and returns a Pareto set over arrival time and transfers,
