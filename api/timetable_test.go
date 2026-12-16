@@ -48,7 +48,7 @@ func TestLateNightTripSurvivesParsing(t *testing.T) {
 	st := "trip_id,stop_id,stop_sequence,arrival_time,departure_time\n" +
 		"late,101N,1,25:10:00,25:10:00\n" +
 		"late,103N,2,25:14:00,25:14:00\n"
-	byTrip, err := parseStopTimes([]byte(st))
+	byTrip, err := parseStopTimes(strings.NewReader(st))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -350,6 +350,41 @@ func TestBuildTimetableRejectsMissingColumns(t *testing.T) {
 	_, err := BuildTimetable([]byte("trip_id,stop_id\nt1,101N\n"), nil, nil, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing column") {
 		t.Errorf("expected a missing-column error, got %v", err)
+	}
+}
+
+func TestParseStopTimesRejectsShortRow(t *testing.T) {
+	// A row cut short, as a truncated download would leave it, must fail the
+	// load with its line number rather than index past the end of the record.
+	st := "trip_id,stop_id,stop_sequence,arrival_time,departure_time\n" +
+		"t1,101N,1,10:00:00,10:00:00\n" +
+		"t1,103N,2\n"
+	_, err := parseStopTimes(strings.NewReader(st))
+	if err == nil || !strings.Contains(err.Error(), "line 3") {
+		t.Errorf("expected an error naming line 3, got %v", err)
+	}
+}
+
+func TestParseStopTimesGroupsInterleavedRows(t *testing.T) {
+	// The feed lists each trip's rows together and in order, but nothing in
+	// GTFS requires it, so rows are grouped by trip and sorted by sequence.
+	st := "trip_id,stop_id,stop_sequence,arrival_time,departure_time\n" +
+		"t2,103N,2,10:09:00,10:09:00\n" +
+		"t1,101N,1,10:00:00,10:00:00\n" +
+		"t2,101N,1,10:05:00,10:05:00\n" +
+		"t1,103N,2,10:04:00,10:04:00\n"
+	byTrip, err := parseStopTimes(strings.NewReader(st))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(byTrip) != 2 {
+		t.Fatalf("expected 2 trips, got %d", len(byTrip))
+	}
+	for id, first := range map[string]int32{"t1": 10 * 3600, "t2": 10*3600 + 5*60} {
+		rows := byTrip[id]
+		if len(rows) != 2 || rows[0].stopID != "101N" || rows[1].stopID != "103N" || rows[0].departure != first {
+			t.Errorf("%s: rows out of order or missing: %+v", id, rows)
+		}
 	}
 }
 
